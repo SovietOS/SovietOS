@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import socket
 import socketserver
 import threading
@@ -38,6 +39,9 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 SESSIONS = {}
 SESSIONS_LOCK = threading.Lock()
 MAX_SESSIONS = 200
+GOOGLE_OAUTH_STATES = {}
+GOOGLE_ACCOUNTS = {}
+GOOGLE_LOCK = threading.Lock()
 SID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
@@ -230,6 +234,7 @@ var push=history.pushState,replace=history.replaceState;
  history.replaceState=function(){var r=replace.apply(this,arguments);announce();return r};
  addEventListener("popstate",announce);addEventListener("hashchange",announce);
 function local(u){var a=new URL(u,O+P);return a.origin===O?a.pathname+a.search+a.hash:null}
+function googleAuth(u){try{var a=new URL(u,O+P),h=a.hostname.toLowerCase(),p=a.pathname.toLowerCase();return h==="accounts.google.com"||h==="accounts.youtube.com"||h==="myaccount.google.com"||((h==="youtube.com"||h.endsWith(".youtube.com"))&&(p.indexOf("/signin")==0||p.indexOf("/account")==0))||((h==="google.com"||h==="www.google.com")&&(p.indexOf("/signin")==0||p.indexOf("/recaptcha")==0))}catch(e){return false}}
 function proxy(u,entry){return I+"/api/proxy?sid="+encodeURIComponent(S)+"&entry="+(entry?"1":"0")+"&url="+encodeURIComponent(u)}
 function fix(u){try{var a=new URL(String(u),O+P),l=local(a.href);return l||proxy(a.href,false)}catch(e){return u}}
 var f=window.fetch;
@@ -243,12 +248,15 @@ document.addEventListener("click",function(e){
  var h=a.getAttribute("href");if(!h||/^(#|javascript:|mailto:|tel:|data:|blob:)/i.test(h))return;
  var u;try{u=new URL(h,O+P)}catch(x){return}
  if(u.protocol!=="http:"&&u.protocol!=="https:")return;
- e.preventDefault();var l=local(u.href);location.href=l||proxy(u.href,true);
+ e.preventDefault();
+ if(googleAuth(u.href)){window.open(u.href,"_blank","noopener,noreferrer");return;}
+ var l=local(u.href);location.href=l||proxy(u.href,true);
 },true);
 document.addEventListener("submit",function(e){
  var form=e.target;if(!form||!form.action)return;
  var u;try{u=new URL(form.action,O+P)}catch(x){return}
  if(u.origin===O)return;
+ if(googleAuth(u.href)){form.target="_blank";return;}
  e.preventDefault();
  if((form.method||"get").toLowerCase()==="get"){
   var fd=new FormData(form);fd.forEach(function(v,k){if(typeof v==="string")u.searchParams.append(k,v)});
@@ -349,6 +357,19 @@ MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
 
 
+def google_oauth_configured():
+    return bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET"))
+
+
+def _google_profile(sid):
+    with GOOGLE_LOCK:
+        profile = GOOGLE_ACCOUNTS.get(sid)
+        if not profile:
+            return None
+        return {key: profile.get(key) for key in ("name", "email", "picture")}
+
+
+
 class SovietHandler(http.server.BaseHTTPRequestHandler):
     server_version = "SovietOS/2.0"
 
@@ -438,12 +459,18 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
         sid = normalize_sid(self.headers.get("X-Session") or qs.get("sid", [""])[0])
         os_inst = get_os(sid)
 
+        if inner == "/api/google/login":
+            return self._google_login(sid, os_inst)
+        if inner == "/oauth/google/callback":
+            return self._google_callback(qs)
         if inner == "/api/state":
             tele = os_inst.get_telemetry()
             tele.update(prompt=os_inst.prompt(), horny_mode=os_inst.horny_mode,
                         outfit=getattr(os_inst, "outfit_state", "standard"),
                         er_name=getattr(os_inst, "er_name", "Эр-чан"),
-                        girl_visible=getattr(os_inst, "girl_visible", True))
+                        girl_visible=getattr(os_inst, "girl_visible", True),
+                        google_account=_google_profile(sid),
+                        google_oauth_configured=google_oauth_configured())
             return self._json(200, tele)
 
         if inner == "/api/proxy":
@@ -471,6 +498,19 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             return self._serve_static(inner[len("/static/"):])
         return self._send(404, "404 Not Found", "text/plain")
 
+    @staticmethod
+    def _is_google_auth_url(url):
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        path = (parsed.path or "/").lower()
+        if host in ("accounts.google.com", "accounts.youtube.com", "myaccount.google.com"):
+            return True
+        if (host == "youtube.com" or host.endswith(".youtube.com")) and (path.startswith("/signin") or path.startswith("/account")):
+            return True
+        if host in ("google.com", "www.google.com") and (path.startswith("/signin") or path.startswith("/recaptcha")):
+            return True
+        return False
+
     def _viewer_entry(self, url, sid, os_inst):
         if os_inst.locked:
             return self._send(403, players.render_notice("ТЕРМИНАЛ ЗАБЛОКИРОВАН", "Введите код доступа."))
@@ -484,6 +524,11 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             return self._send(400, players.render_notice("ОШИБКА", "Некорректный адрес."))
 
         parsed_url = urllib.parse.urlparse(url)
+        if self._is_google_auth_url(url):
+            return self._send(200, players.render_notice(
+                "GOOGLE SIGN-IN OPENS OUTSIDE VIEWER",
+                "Google account and CAPTCHA pages cannot be safely proxied or embedded. Open the genuine Google page in a separate browser tab; this avoids the invalid-domain reCAPTCHA error.",
+                url))
         youtube_host = (parsed_url.hostname or "").lower()
         if (youtube_host == "youtube.com" or youtube_host.endswith(".youtube.com")) and urllib.parse.parse_qs(parsed_url.query).get("sos_channels") == ["1"]:
             if not os_inst.connected:
@@ -529,6 +574,11 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, "bad request", "text/plain")
             return self._proxy(target, "POST", raw, entry=qs.get("entry", ["0"])[0] == "1", sid=sid)
 
+        if inner == "/api/google/logout":
+            with GOOGLE_LOCK:
+                GOOGLE_ACCOUNTS.pop(sid, None)
+            return self._json(200, {"ok": True})
+
         if inner == "/api/activity":
             if os_inst.locked:
                 return self._json(403, {"ok": False, "locked": True})
@@ -555,6 +605,110 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             res["telemetry"]["outfit"] = getattr(os_inst, "outfit_state", "standard")
             return self._json(200, res)
         return self._send(404, "404 Not Found", "text/plain")
+
+    # ---- Google OAuth ---------------------------------------------------------------------
+    def _google_redirect_uri(self):
+        configured = os.environ.get("GOOGLE_REDIRECT_URI", "").strip()
+        if configured:
+            return configured
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip()
+        if proto not in ("http", "https"):
+            proto = "https" if self.headers.get("Host", "").startswith("localhost") is False else "http"
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost"
+        host = host.split(",", 1)[0].strip()
+        return proto + "://" + host + INTERNAL + "/oauth/google/callback"
+
+    def _google_login(self, sid, os_inst):
+        if os_inst.locked:
+            return self._send(403, players.render_notice("РАБОЧАЯ СТАНЦИЯ ЗАБЛОКИРОВАНА", "Сначала разблокируйте СОВЕТ-OS."))
+        if not os_inst.connected:
+            return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Введите connect в терминале перед входом через Google."))
+        client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+        if not client_id or not os.environ.get("GOOGLE_CLIENT_SECRET", "").strip():
+            message = ("Для входа нужен OAuth 2.0 Client ID типа Web application и его Client Secret. "
+                       "Задайте GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET и точный GOOGLE_REDIRECT_URI. "
+                       "Не используйте ключ reCAPTCHA вместо OAuth Client ID. Callback: " + self._google_redirect_uri())
+            return self._send(503, players.render_notice("GOOGLE OAUTH НЕ НАСТРОЕН", message))
+
+        state = secrets.token_urlsafe(32)
+        with GOOGLE_LOCK:
+            now = time.time()
+            for old_state, item in list(GOOGLE_OAUTH_STATES.items()):
+                if item["expires"] < now:
+                    GOOGLE_OAUTH_STATES.pop(old_state, None)
+            GOOGLE_OAUTH_STATES[state] = {"sid": sid, "expires": now + 600}
+
+        params = {
+            "client_id": client_id,
+            "redirect_uri": self._google_redirect_uri(),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        }
+        location = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(params)
+        return self._send(302, b"", "text/plain; charset=utf-8", {"Location": location})
+
+    def _google_callback(self, qs):
+        state = qs.get("state", [""])[0]
+        code = qs.get("code", [""])[0]
+        error = qs.get("error", [""])[0]
+        with GOOGLE_LOCK:
+            pending = GOOGLE_OAUTH_STATES.pop(state, None) if state else None
+        if not pending or pending.get("expires", 0) < time.time():
+            return self._send(303, b"", "text/plain", {"Location": "/?google_error=invalid_state"})
+        sid = pending["sid"]
+        if error or not code:
+            return self._send(303, b"", "text/plain", {"Location": "/?google_error=cancelled"})
+
+        client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+        client_secret = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+        if not client_id or not client_secret:
+            return self._send(303, b"", "text/plain", {"Location": "/?google_error=not_configured"})
+        token_data = urllib.parse.urlencode({
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": self._google_redirect_uri(),
+            "grant_type": "authorization_code",
+        }).encode("utf-8")
+        try:
+            token_req = urllib.request.Request(
+                "https://oauth2.googleapis.com/token", data=token_data, method="POST",
+                headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": UA},
+            )
+            with urllib.request.urlopen(token_req, timeout=15) as response:
+                token_result = json.loads(response.read(256_000).decode("utf-8"))
+            access_token = token_result.get("access_token")
+            if not access_token:
+                raise RuntimeError("Google did not return an access token")
+            user_req = urllib.request.Request(
+                "https://openidconnect.googleapis.com/v1/userinfo",
+                headers={"Authorization": "Bearer " + access_token, "User-Agent": UA},
+            )
+            with urllib.request.urlopen(user_req, timeout=15) as response:
+                user = json.loads(response.read(256_000).decode("utf-8"))
+            if not user.get("sub") or not user.get("email") or user.get("email_verified") is not True:
+                raise RuntimeError("Google account details were incomplete or unverified")
+            profile = {
+                "sub": str(user["sub"]),
+                "name": str(user.get("name") or user.get("email"))[:160],
+                "email": str(user["email"])[:254],
+                "picture": str(user.get("picture") or "")[:1000],
+            }
+            with GOOGLE_LOCK:
+                GOOGLE_ACCOUNTS[sid] = profile
+            result_page = ("<!doctype html><meta charset='utf-8'><title>Google connected</title>"
+                           "<body style='background:#040a05;color:#4af666;font:16px monospace;padding:32px'>"
+                           "GOOGLE ACCOUNT CONNECTED. Return to your FakeOS window."
+                           "<script>setTimeout(()=>window.close(),700)</script></body>")
+            return self._send(200, result_page, "text/html; charset=utf-8")
+        except Exception:
+            # Never include token-exchange details, access tokens, or secrets in the browser URL.
+            error_page = ("<!doctype html><meta charset='utf-8'><title>Google sign-in failed</title>"
+                          "<body style='background:#040a05;color:#ff7777;font:16px monospace;padding:32px'>"
+                          "GOOGLE SIGN-IN FAILED. Return to FakeOS and check the OAuth settings.")
+            return self._send(502, error_page, "text/html; charset=utf-8")
 
     # ---- static files ---------------------------------------------------------------------
     def _serve_static(self, rel):

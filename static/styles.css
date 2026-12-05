@@ -571,3 +571,9 @@ body.horny-mode .er-speech { background: #1c0710; border-color: #ff3399; color: 
 @media (prefers-reduced-motion: reduce) {
   .er-sprite, .er-arm, .er-dock.moving .er-hop { animation: none !important; }
 }
+
+
+/* Google OAuth status (login itself is always handled by Google's real page) */
+.google-auth-btn { border-color: #3b7447; }
+.google-account-label { color: var(--phosphor); border: 1px solid var(--border-green); padding: 5px 8px; font-size: 10px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.google-account-label.hidden { display: none; }

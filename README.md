@@ -1,4 +1,4 @@
-# СОВЕТ-OS (SovietOS) v20
+# СОВЕТ-OS (SovietOS) v21
 
 Retro Soviet terminal workstation with an animated pixel-art assistant, Эр-чан.
 Default access code: `1986`. Python standard library only — no dependencies.
@@ -32,6 +32,7 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
 - Type `yt` to open the channel directory in VIEWER. Search for channels, select one, and browse
   its video list with upload dates and view counts. Select a video to play it inside VIEWER.
 - YouTube watch / youtu.be / shorts / playlists and Vimeo/direct video links are also supported.
+- YouTube playback tries public Invidious frontends first and includes a direct `NO-ADS LINK`; the official YouTube player is an explicitly-labelled fallback where ads may appear. Public frontends can be temporarily unavailable.
 
 ## Commands
 
@@ -47,3 +48,16 @@ Type `help` in the terminal. Commands include:
 Off by default — type `anime on`. Commands: `anime on|off`, `salute`, `say <text>`,
 `setname <name>`, `horny` (pink neon, she blushes). Sprites are in `static/` and can be
 regenerated with `python3 tools/make_sprites.py`.
+
+
+## Google sign-in (optional)
+
+Google sign-in uses Google's OAuth page in the normal browser window; it is deliberately not proxied or embedded. This prevents Google passwords and authentication cookies from passing through the FakeOS Viewer and avoids embedded reCAPTCHA invalid-domain errors. The connected profile is stored in the running FakeOS server process for that session. A reCAPTCHA site key is not an OAuth Client ID.
+
+Create an OAuth 2.0 Web application in Google Cloud Console and configure these server environment variables:
+
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET` (server-side only; never put this in HTML or JavaScript)
+- `GOOGLE_REDIRECT_URI` = `https://YOUR-DOMAIN/__sos/oauth/google/callback`
+
+Add the exact redirect URI to the OAuth client in Google Cloud. For local testing, use the matching `http://localhost:8080/__sos/oauth/google/callback` URI and register the local origin as an authorized JavaScript origin if the console requests one. The app requests only `openid email profile`. This signs the Google identity into FakeOS; it does not embed Gmail/Drive or share browser cookies with the proxy.

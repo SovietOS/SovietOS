@@ -161,7 +161,7 @@ function load(i){
   frame.src=btns[i].dataset.src;
   clearTimeout(timer);
   timer=setTimeout(function(){
-    hint.textContent='Если видео не появилось (ошибка 150/153 или чёрный экран) — переключи канал или нажми ↻.';
+    hint.textContent='Если проигрыватель недоступен, выберите другой NO-ADS источник. Последние кнопки — официальный YouTube, где возможна реклама.';
   },9000);
 }
 frame.addEventListener('load',function(){setTimeout(function(){ov.classList.add('hidden')},400)});
@@ -177,7 +177,7 @@ load(0);
 """
 
 
-def _embed_page(title, label, sources, external_url):
+def _embed_page(title, label, sources, external_url, no_ads_url=None):
     """sources: list of (button_label, embed_url)."""
     btns = "".join(
         '<button class="btn ch" data-src="' + html.escape(u, quote=True) + '">' + html.escape(l) + "</button>"
@@ -190,7 +190,10 @@ def _embed_page(title, label, sources, external_url):
         '<button class="btn" id="reload" title="Перезагрузить">⟳</button>'
         '<button class="btn" id="fs">ЭКРАН</button>'
         '<a class="btn" style="text-decoration:none" href="' + html.escape(external_url, quote=True) +
-        '" target="_blank" rel="noopener noreferrer">↗ САЙТ</a></div></div>'
+        '" target="_blank" rel="noopener noreferrer">↗ YOUTUBE</a>' +
+        (('<a class="btn" style="text-decoration:none" href="' + html.escape(no_ads_url, quote=True) +
+          '" target="_blank" rel="noopener noreferrer">↗ NO-ADS LINK</a>') if no_ads_url else '') +
+        '</div></div>'
         '<div class="stage" id="stage"><iframe id="fr" title="Video" referrerpolicy="origin" '
         'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" '
         'allowfullscreen></iframe>'
@@ -201,28 +204,50 @@ def _embed_page(title, label, sources, external_url):
 
 
 def render_youtube_player(info):
+    """Play YouTube links through public Invidious frontends first (no YouTube ad player).
+
+    Public instances are community-operated and can become unavailable or challenge
+    requests. Keep the official player as a clearly-labelled fallback.
+    """
     vid, plist, start = info["id"], info["list"], info["start"]
-    q = "autoplay=1&playsinline=1&rel=0&modestbranding=1"
-    if start:
-        q += "&start=" + str(start)
     if vid:
-        path = vid
-        if plist:
-            q += "&list=" + urllib.parse.quote(plist)
+        youtube_path = vid
+        ext = "https://www.youtube.com/watch?v=" + vid
     else:
-        path = "videoseries"
-        q += "&list=" + urllib.parse.quote(plist)
-    ext = "https://www.youtube.com/watch?v=" + vid if vid else "https://www.youtube.com/playlist?list=" + plist
-    sources = [
-        ("YT-NOCOOKIE", "https://www.youtube-nocookie.com/embed/" + path + "?" + q),
-        ("YT", "https://www.youtube.com/embed/" + path + "?" + q),
-    ]
+        youtube_path = "videoseries"
+        ext = "https://www.youtube.com/playlist?list=" + plist
+
+    extra = ""
+    if start:
+        extra = "&start=" + str(start)
+    if plist:
+        extra += "&list=" + urllib.parse.quote(plist)
+
+    # Use maintained instances listed by the Invidious project. Their playback pages
+    # don't load YouTube's official ad player; their availability is outside this app's control.
+    sources = []
     if vid:
-        sources += [
-            ("ЗЕРКАЛО 1", "https://inv.nadeko.net/embed/" + vid + "?autoplay=1" + ("&start=%d" % start if start else "")),
-            ("ЗЕРКАЛО 2", "https://yewtu.be/embed/" + vid + "?autoplay=1" + ("&start=%d" % start if start else "")),
-        ]
-    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext)
+        for label, base in (
+            ("NO-ADS 1", "https://invidious.nerdvpn.de"),
+            ("NO-ADS 2", "https://invidious.tiekoetter.com"),
+            ("NO-ADS 3", "https://yt.chocolatemoo53.com"),
+            ("NO-ADS 4", "https://inv.nadeko.net"),
+        ):
+            sources.append((label, base + "/embed/" + vid + "?autoplay=1" + extra))
+    else:
+        for label, base in (
+            ("NO-ADS 1", "https://invidious.nerdvpn.de"),
+            ("NO-ADS 2", "https://invidious.tiekoetter.com"),
+            ("NO-ADS 3", "https://yt.chocolatemoo53.com"),
+            ("NO-ADS 4", "https://inv.nadeko.net"),
+        ):
+            sources.append((label, base + "/embed/videoseries?list=" + urllib.parse.quote(plist) + "&autoplay=1" + extra))
+    sources += [
+        ("YOUTUBE (ADS POSSIBLE)", "https://www.youtube-nocookie.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0" + extra),
+        ("YOUTUBE DIRECT", "https://www.youtube.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0" + extra),
+    ]
+    no_ads_url = ("https://invidious.nerdvpn.de/watch?v=" + vid) if vid else ("https://invidious.nerdvpn.de/playlist?list=" + plist)
+    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext, no_ads_url)
 
 
 def render_vimeo_player(vimeo_id):

@@ -156,6 +156,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const passwordInput = document.getElementById("password-input");
   const lockError = document.getElementById("lock-error");
   const lockBtn = document.getElementById("lock-btn");
+  const googleLoginBtn = document.getElementById("google-login-btn");
+  const googleLogoutBtn = document.getElementById("google-logout-btn");
+  const googleAccountLabel = document.getElementById("google-account-label");
+  let googleOauthConfigured = false;
 
   const termOutput = document.getElementById("terminal-output");
   const termForm = document.getElementById("terminal-form");
@@ -202,6 +206,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateTelemetry(data) {
     if (!data) return;
+    if (typeof data.google_oauth_configured === "boolean") {
+      googleOauthConfigured = data.google_oauth_configured;
+      if (googleLoginBtn) googleLoginBtn.title = googleOauthConfigured
+        ? "Sign in with Google using OAuth in this browser"
+        : "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable Google sign-in";
+    }
+    if (googleLoginBtn && Object.prototype.hasOwnProperty.call(data, "google_account")) {
+      const account = data.google_account;
+      if (account && account.email) {
+        googleLoginBtn.classList.add("hidden");
+        googleAccountLabel.textContent = "GOOGLE: " + (account.email || account.name);
+        googleAccountLabel.classList.remove("hidden");
+        googleLogoutBtn.classList.remove("hidden");
+      } else {
+        googleLoginBtn.classList.remove("hidden");
+        googleAccountLabel.classList.add("hidden");
+        googleLogoutBtn.classList.add("hidden");
+      }
+    }
     if (typeof data.locked === "boolean") {
       if (data.locked) {
         lockScreen.classList.remove("hidden");
@@ -555,6 +578,34 @@ document.addEventListener("DOMContentLoaded", () => {
         if (Date.now() - lastHover > 8000) { lastHover = Date.now(); er.say(msg); }
       });
     });
+
+  if (googleLoginBtn) googleLoginBtn.addEventListener("click", () => {
+    if (!googleOauthConfigured) {
+      appendLine("GOOGLE OAUTH НЕ НАСТРОЕН. Добавьте GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET и GOOGLE_REDIRECT_URI в переменные окружения сервера.");
+      appendLine("Callback URL: https://ВАШ-ДОМЕН/__sos/oauth/google/callback");
+      return;
+    }
+    const authUrl = "/__sos/api/google/login?sid=" + encodeURIComponent(SID);
+    const authWindow = window.open(authUrl, "_blank");
+    if (authWindow) {
+      try { authWindow.opener = null; } catch (e) { /* Browser may make opener read-only. */ }
+    } else {
+      appendLink("OPEN GOOGLE SIGN-IN", authUrl);
+    }
+  });
+  if (googleLogoutBtn) googleLogoutBtn.addEventListener("click", async () => {
+    try {
+      await api("/__sos/api/google/logout", { method: "POST" });
+      appendLine("GOOGLE: Сеанс аккаунта отключён от СОВЕТ-OS.");
+      pollState();
+    } catch (e) { appendLine("Не удалось выйти из Google."); }
+  });
+  const callbackParams = new URLSearchParams(window.location.search);
+  if (callbackParams.get("google") === "connected") appendLine("GOOGLE: Аккаунт успешно подключён через OAuth.");
+  if (callbackParams.has("google_error")) appendLine("GOOGLE: Вход не завершён (" + callbackParams.get("google_error") + "). Проверьте OAuth settings и попробуйте снова.");
+  if (callbackParams.has("google") || callbackParams.has("google_error")) {
+    history.replaceState({}, "", window.location.pathname);
+  }
 
   // Initial state & polling
   pollState();
