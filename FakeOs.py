@@ -67,8 +67,13 @@ class FakeOS:
         self.host = "СОВЕТ-1986"
         self.user = "operator"
         self.cwd = "/home/operator"
-        self.connected = True
+        self.connected = False
         self.locked = True
+        self.last_activity = time.monotonic()
+        try:
+            self.idle_timeout = max(60, int(os.environ.get("FAKEOS_IDLE_TIMEOUT", "600")))
+        except (TypeError, ValueError):
+            self.idle_timeout = 600
         self.horny_mode = False
         self.outfit_state = "standard" # standard or blush (flustered)
         self.er_name = "Эр-чан"
@@ -83,6 +88,17 @@ class FakeOS:
             "/home/operator/secrets.log": "[CLASSIFIED] ОБЪЕКТ 1986 // КОД ДОСТУПА: 1986 // СТАТУС: АКТИВЕН",
             "/var/log/kernel.log": "[0.0001] INIT: БЭСМ-1986 ядро загружено\n[0.0412] NETD: Шлюз связи инициализирован\n[0.1088] CRT: Люминофор P31 откалиброван"
         }
+
+    def touch_activity(self):
+        """Record real user activity without allowing background polling to reset idle time."""
+        self.last_activity = time.monotonic()
+
+    def check_idle(self):
+        """Lock an unlocked workstation after the configured idle period."""
+        if not self.locked and time.monotonic() - self.last_activity >= self.idle_timeout:
+            self.locked = True
+            return True
+        return False
 
     def prompt(self):
         status = "ONLINE" if self.connected else "OFFLINE"
@@ -131,8 +147,9 @@ class FakeOS:
                 " ФАЙЛЫ\n"
                 "  ls | pwd | cd <каталог> | cat <файл> | echo <текст>\n"
                 " СЕТЬ И VIEWER\n"
-                "  open <url>       - Открыть видео/сайт ВНУТРИ окна VIEWER\n"
-                "  yt [запрос]      - Открыть YouTube в VIEWER, можно с поиском\n"
+                "  browse           - Открыть браузер в VIEWER\n"
+                "  open <url/текст> - Адрес или поиск по словам внутри VIEWER\n"
+                "  yt                - Поиск каналов YouTube; выбрать канал для списка видео\n"
                 "  neal             - Открыть neal.fun в VIEWER\n"
                 "  bookmarks        - Список закладок\n"
                 "  connect | disconnect\n"
@@ -229,15 +246,35 @@ class FakeOS:
             return {"output": "Терминал заблокирован.", "action": "lock"}
         elif cmd == "clear":
             return {"output": "", "action": "clear"}
-        elif cmd == "open":
-            if not args:
-                return {"output": "Ошибка: укажите URL (например: open https://www.youtube.com/watch?v=dQw4w9WgXcQ)", "action": None}
+        elif cmd in ("open", "browse"):
+            # Keep the entire remainder: search terms may contain spaces.
+            remainder = re.sub(r"^\S+\s*", "", cmd_str, count=1).strip()
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
-            url = args[0]
-            if not url.startswith("http://") and not url.startswith("https://"):
-                url = "https://" + url
-            return {"output": f"[VIEWER] Внутренний поток запущен: {url}", "action": "open_url", "url": url}
+            if not remainder:
+                if cmd == "browse":
+                    url = "https://www.google.com/"
+                    return {"output": "[VIEWER] Браузер открыт. Введите адрес или поисковый запрос.", "action": "open_url", "url": url}
+                return {"output": "Использование: open <адрес или поисковый запрос>", "action": None}
+            aliases = {
+                "youtube": "https://www.youtube.com/",
+                "google": "https://www.google.com/",
+                "wikipedia": "https://en.wikipedia.org/",
+                "roblox": "https://www.roblox.com/",
+                "minecraft": "https://www.minecraft.net/",
+            }
+            value = remainder.strip()
+            if re.fullmatch(r"[A-Za-z0-9_-]{11}", value):
+                url = "https://www.youtube.com/watch?v=" + value
+            elif value.lower() in aliases:
+                url = aliases[value.lower()]
+            elif value.startswith(("http://", "https://")):
+                url = value
+            elif re.match(r"^(localhost|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?::\d+)?(?:/|$)", value):
+                url = "https://" + value
+            else:
+                url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(value)
+            return {"output": f"[VIEWER] Открываю: {url}", "action": "open_url", "url": url}
         elif cmd == "horny":
             if args and args[0].lower() in ["off", "0", "false"]:
                 self.horny_mode = False
@@ -341,15 +378,12 @@ class FakeOS:
                 return {"output": f"[ЭКРАН] Люминофор: {arg}.", "action": "fx"}
             return {"output": "Темы: " + ", ".join(themes) + f"  (сейчас: {self.theme}). Пример: theme amber", "action": None}
         elif cmd in ("bookmarks", "bm"):
-            return {"output": "ЗАКЛАДКИ:\n  yt [запрос]  - https://www.youtube.com\n  neal         - https://neal.fun", "action": None}
+            return {"output": "ЗАКЛАДКИ:\n  yt          - Поиск каналов YouTube в VIEWER\n  neal         - https://neal.fun", "action": None}
         elif cmd == "yt":
-            if args:
-                url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(" ".join(args))
-            else:
-                url = "https://www.youtube.com/"
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
-            return {"output": f"[ЗАКЛАДКА] YouTube → VIEWER: {url}", "action": "open_url", "url": url}
+            url = "https://www.youtube.com/?sos_channels=1"
+            return {"output": "[YOUTUBE] Поиск каналов → VIEWER. Выберите канал, чтобы увидеть его видео, даты и просмотры.", "action": "open_url", "url": url}
         elif cmd == "neal":
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}

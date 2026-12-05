@@ -86,6 +86,8 @@
         <div class="panel-header">
           <span>[ VIEWER // ВНУТРЕННИЙ ШЛЮЗ ]</span>
           <div class="viewer-controls">
+            <button id="viewer-back-btn" class="crt-btn" title="Назад">[ ◀ ]</button>
+            <button id="viewer-forward-btn" class="crt-btn" title="Вперёд">[ ▶ ]</button>
             <button id="viewer-fx-btn" class="crt-btn" title="ЭЛТ-эффект поверх VIEWER (команда viewerfx)">[ FX ]</button>
             <button id="viewer-reload-btn" class="crt-btn" title="Перезагрузить">[ ⟳ ]</button>
             <button id="viewer-ext-btn" class="crt-btn" title="Открыть в новой вкладке">[ ↗ ]</button>
@@ -93,7 +95,7 @@
           </div>
         </div>
         <form id="url-form" class="url-bar">
-          <input type="text" id="url-input" placeholder="YouTube URL, ID видео, .mp4 или Wikipedia URL...">
+          <input type="text" id="url-input" placeholder="Введите адрес или поисковый запрос…" autocomplete="off" spellcheck="false">
           <button type="submit" class="crt-btn">ОТКРЫТЬ</button>
         </form>
         <div class="viewer-presets">

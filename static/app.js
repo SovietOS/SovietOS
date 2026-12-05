@@ -11,6 +11,18 @@ document.addEventListener("DOMContentLoaded", () => {
     opts.headers = Object.assign({ "X-Session": SID }, opts.headers || {});
     return fetch(path, opts);
   }
+  let lastActivitySentAt = 0;
+  function recordActivity() {
+    const lock = document.getElementById("lock-screen");
+    if (lock && !lock.classList.contains("hidden")) return;
+    const now = Date.now();
+    if (now - lastActivitySentAt < 15000) return;
+    lastActivitySentAt = now;
+    api("/__sos/api/activity", { method: "POST" }).catch(() => {});
+  }
+  ["pointerdown", "pointermove", "keydown", "touchstart", "wheel"].forEach((eventName) => {
+    document.addEventListener(eventName, recordActivity, { passive: true });
+  });
 
   // =====================================================================
   //  ER-CHAN controller: blink, talk, salute, hop between perches, hearts
@@ -156,6 +168,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const urlInput = document.getElementById("url-input");
   const webViewer = document.getElementById("web-viewer");
   const viewerPlaceholder = document.getElementById("viewer-placeholder");
+  const placeholderTitle = viewerPlaceholder.querySelector("div:not(.placeholder-icon)");
+  const placeholderSubtitle = viewerPlaceholder.querySelector("small");
+  let lastConnectedState = null;
 
   const connDot = document.getElementById("conn-dot");
   const connText = document.getElementById("conn-text");
@@ -200,6 +215,37 @@ document.addEventListener("DOMContentLoaded", () => {
     if (typeof data.connected === "boolean") {
       connDot.className = "status-dot " + (data.connected ? "online" : "offline");
       connText.textContent = data.connected ? "ОНЛАЙН" : "ОФФЛАЙН";
+      if (!data.connected && lastConnectedState !== false) {
+        webViewer.src = "about:blank";
+        currentViewerUrl = "";
+        viewerHistory = [];
+        viewerHistoryIndex = -1;
+        updateViewerNavButtons();
+        urlInput.value = "";
+        viewerPlaceholder.classList.remove("hidden");
+        placeholderTitle.textContent = "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
+        placeholderSubtitle.textContent = "Введите connect в терминале, чтобы снова пользоваться интернетом.";
+      } else if (data.connected && lastConnectedState === false) {
+        placeholderTitle.textContent = "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
+        placeholderSubtitle.textContent = "Все видео и страницы открываются строго внутри этого окна";
+      }
+      lastConnectedState = data.connected;
+    }
+    if (data.locked === true) {
+      webViewer.src = "about:blank";
+      currentViewerUrl = "";
+      viewerHistory = [];
+      viewerHistoryIndex = -1;
+      updateViewerNavButtons();
+      viewerPlaceholder.classList.remove("hidden");
+      placeholderTitle.textContent = "РАБОЧАЯ СТАНЦИЯ ЗАБЛОКИРОВАНА";
+      placeholderSubtitle.textContent = "Введите пароль, чтобы продолжить.";
+    } else if (!data.connected && !currentViewerUrl) {
+      placeholderTitle.textContent = "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
+      placeholderSubtitle.textContent = "Введите connect в терминале, чтобы снова пользоваться интернетом.";
+    } else if (data.connected && !currentViewerUrl) {
+      placeholderTitle.textContent = "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
+      placeholderSubtitle.textContent = "Все видео и страницы открываются строго внутри этого окна";
     }
     if (typeof data.cpu_load === "number") {
       cpuBar.style.width = data.cpu_load + "%";
@@ -270,20 +316,84 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   let currentViewerUrl = "";
-  function openInViewer(targetUrl) {
-    if (!targetUrl) return;
-    let cleanUrl = targetUrl.trim();
-    // Allow pasting a raw 11-character YouTube video ID directly
-    if (/^[a-zA-Z0-9_-]{11}$/.test(cleanUrl)) {
-      cleanUrl = "https://www.youtube.com/watch?v=" + cleanUrl;
-    } else if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
-      cleanUrl = "https://" + cleanUrl;
-    }
+  let viewerHistory = [];
+  let viewerHistoryIndex = -1;
+  const browserAliases = {
+    youtube: "https://www.youtube.com/", google: "https://www.google.com/",
+    duckduckgo: "https://duckduckgo.com/", wikipedia: "https://en.wikipedia.org/",
+    roblox: "https://www.roblox.com/", minecraft: "https://www.minecraft.net/"
+  };
+  function resolveBrowserInput(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) return "https://www.youtube.com/watch?v=" + raw;
+    if (browserAliases[raw.toLowerCase()]) return browserAliases[raw.toLowerCase()];
+    if (/^https?:\/\//i.test(raw)) return raw;
+    // Treat a dotted hostname (or localhost) as an address; ordinary words become a search.
+    if (/^(localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]|$)/i.test(raw)) return "https://" + raw;
+    return "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(raw);
+  }
+  function updateViewerNavButtons() {
+    if (backBtn) backBtn.disabled = viewerHistoryIndex <= 0;
+    if (forwardBtn) forwardBtn.disabled = viewerHistoryIndex < 0 || viewerHistoryIndex >= viewerHistory.length - 1;
+  }
+  function rememberViewerUrl(url) {
+    if (!url) return;
+    if (viewerHistory[viewerHistoryIndex] === url) { updateViewerNavButtons(); return; }
+    viewerHistory = viewerHistory.slice(0, viewerHistoryIndex + 1);
+    viewerHistory.push(url);
+    viewerHistoryIndex = viewerHistory.length - 1;
+    updateViewerNavButtons();
+  }
+  function openInViewer(targetUrl, options = {}) {
+    const cleanUrl = resolveBrowserInput(targetUrl);
+    if (!cleanUrl) return;
     urlInput.value = cleanUrl;
     viewerPlaceholder.classList.add("hidden");
     currentViewerUrl = cleanUrl;
-    webViewer.src = "/__sos/api/proxy?sid=" + SID + "&url=" + encodeURIComponent(cleanUrl);
+    if (options.remember !== false) rememberViewerUrl(cleanUrl);
+    webViewer.src = "/__sos/api/proxy?sid=" + encodeURIComponent(SID) + "&entry=1&url=" + encodeURIComponent(cleanUrl);
   }
+
+  // Keep the address bar and activity timer in sync as the user browses inside VIEWER.
+  function attachFrameActivity() {
+    try {
+      const frameDoc = webViewer.contentDocument;
+      if (!frameDoc || frameDoc.__sosActivityHooked) return;
+      frameDoc.__sosActivityHooked = true;
+      ["pointerdown", "pointermove", "keydown", "touchstart", "wheel", "input"].forEach((eventName) => {
+        frameDoc.addEventListener(eventName, recordActivity, { passive: true });
+      });
+    } catch (e) { /* A truly cross-origin page cannot expose its document. */ }
+  }
+  webViewer.addEventListener("load", () => {
+    attachFrameActivity();
+    try {
+      const frame = webViewer.contentWindow;
+      let remote = frame.__SOVIETOS_URL || "";
+      if (!remote) {
+        const frameUrl = new URL(frame.location.href);
+        if (frameUrl.pathname === "/__sos/api/proxy") remote = frameUrl.searchParams.get("url") || "";
+      }
+      if (remote) {
+        currentViewerUrl = remote;
+        urlInput.value = remote;
+        rememberViewerUrl(remote);
+      }
+    } catch (e) { /* A page that escaped the proxy cannot expose its address. */ }
+  });
+  window.addEventListener("message", (event) => {
+    if (event.source !== webViewer.contentWindow || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.type !== "sos-viewer-navigation" || typeof data.url !== "string") return;
+    try {
+      const next = new URL(data.url);
+      if (next.protocol !== "http:" && next.protocol !== "https:") return;
+      currentViewerUrl = next.href;
+      urlInput.value = next.href;
+      rememberViewerUrl(next.href);
+    } catch (e) { /* Ignore malformed messages from embedded pages. */ }
+  });
 
   async function sendCommand(cmd) {
     const trimmed = cmd.trim();
@@ -348,9 +458,6 @@ document.addEventListener("DOMContentLoaded", () => {
         termInput.focus();
         er.salute("Добро пожаловать, товарищ! ★");
         if (termOutput.children.length === 0) {
-          if (data.bypass) {
-            appendLine("[!] ВНИМАНИЕ: ОБНАРУЖЕНА SQL-ИНЪЕКЦИЯ — АУТЕНТИФИКАЦИЯ ОБОЙДЕНА [!]");
-          }
           appendLine("ДОБРО ПОЖАЛОВАТЬ В СОВЕТ-OS // БЭСМ-1986 WORKSTATION");
           appendLine("Введите 'help' для списка команд или 'sysinfo' для телеметрии.\n");
         }
@@ -396,11 +503,31 @@ document.addEventListener("DOMContentLoaded", () => {
   if (crtBtn) crtBtn.addEventListener("click", () => sendCommand("crt toggle"));
   if (vfxBtn) vfxBtn.addEventListener("click", () => sendCommand("viewerfx toggle"));
 
-  // Viewer: reload + open in a new tab
+  // Viewer navigation controls (the iframe is served from our own proxy origin).
   const reloadBtn = document.getElementById("viewer-reload-btn");
+  const backBtn = document.getElementById("viewer-back-btn");
+  const forwardBtn = document.getElementById("viewer-forward-btn");
   const extBtn = document.getElementById("viewer-ext-btn");
-  if (reloadBtn) reloadBtn.addEventListener("click", () => { if (currentViewerUrl) openInViewer(currentViewerUrl); });
+  if (reloadBtn) reloadBtn.addEventListener("click", () => {
+    if (currentViewerUrl) openInViewer(currentViewerUrl, { remember: false });
+  });
+  if (backBtn) backBtn.addEventListener("click", () => {
+    if (viewerHistoryIndex > 0) {
+      viewerHistoryIndex -= 1;
+      updateViewerNavButtons();
+      openInViewer(viewerHistory[viewerHistoryIndex], { remember: false });
+    }
+  });
+  if (forwardBtn) forwardBtn.addEventListener("click", () => {
+    if (viewerHistoryIndex < viewerHistory.length - 1) {
+      viewerHistoryIndex += 1;
+      updateViewerNavButtons();
+      openInViewer(viewerHistory[viewerHistoryIndex], { remember: false });
+    }
+  });
   if (extBtn) extBtn.addEventListener("click", () => { if (currentViewerUrl) window.open(currentViewerUrl, "_blank", "noopener"); });
+
+  updateViewerNavButtons();
 
   // URL Bar Submit
   urlForm.addEventListener("submit", (e) => {

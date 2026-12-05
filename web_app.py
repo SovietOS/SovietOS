@@ -3,6 +3,9 @@ import hashlib
 import hmac
 import html
 import http.server
+import http.cookies
+import email.utils
+import time
 import ipaddress
 import json
 import os
@@ -15,6 +18,7 @@ import urllib.parse
 import urllib.request
 
 import players
+import youtube_browser
 from FakeOs import FakeOS
 
 PORT = int(os.environ.get("PORT", 8080))          # Render sets PORT automatically
@@ -37,11 +41,18 @@ MAX_SESSIONS = 200
 SID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
+def normalize_sid(sid):
+    """Return a safe, stable session key for URLs, cookies and server state."""
+    sid = str(sid or "")
+    return sid if SID_RE.fullmatch(sid) else "default"
+
+
 def get_os(sid):
-    if not sid or not SID_RE.match(sid):
-        sid = "default"
+    sid = normalize_sid(sid)
     with SESSIONS_LOCK:
         inst = SESSIONS.get(sid)
+        if inst is not None:
+            inst.check_idle()
         if inst is None:
             if len(SESSIONS) >= MAX_SESSIONS:
                 SESSIONS.pop(next(iter(SESSIONS)))
@@ -83,6 +94,76 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 SAFE_OPENER = urllib.request.build_opener(_SafeRedirect)
 RAW_OPENER = urllib.request.build_opener(_NoRedirect)
 
+# Small per-session upstream cookie jar. Cookies stay server-side and are scoped by
+# their declared domain/path instead of being exposed as cookies for the FakeOS host.
+UPSTREAM_COOKIES = {}
+UPSTREAM_COOKIES_LOCK = threading.Lock()
+
+
+def _store_upstream_cookies(headers, url, sid):
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    try:
+        set_cookies = headers.get_all("Set-Cookie") or []
+    except Exception:
+        set_cookies = []
+    now = time.time()
+    with UPSTREAM_COOKIES_LOCK:
+        for raw_cookie in set_cookies:
+            parsed = http.cookies.SimpleCookie()
+            try:
+                parsed.load(raw_cookie)
+            except Exception:
+                continue
+            for name, morsel in parsed.items():
+                domain = (morsel["domain"] or host).lstrip(".").lower()
+                if not host or not (host == domain or host.endswith("." + domain)):
+                    continue
+                path = morsel["path"] or "/"
+                key = (sid or "default", domain, path, name)
+                max_age = morsel["max-age"]
+                if max_age:
+                    try:
+                        expires_at = now + int(max_age)
+                    except ValueError:
+                        expires_at = None
+                else:
+                    expires_at = None
+                    if morsel["expires"]:
+                        try:
+                            expires_at = email.utils.parsedate_to_datetime(morsel["expires"]).timestamp()
+                        except Exception:
+                            pass
+                if max_age == "0" or (expires_at is not None and expires_at <= now):
+                    UPSTREAM_COOKIES.pop(key, None)
+                else:
+                    UPSTREAM_COOKIES[key] = {
+                        "value": morsel.value,
+                        "secure": bool(morsel["secure"]),
+                        "expires_at": expires_at,
+                    }
+
+
+def _upstream_cookie_header(url, sid):
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or "/"
+    secure = parsed.scheme == "https"
+    now = time.time()
+    matches = []
+    with UPSTREAM_COOKIES_LOCK:
+        for key, item in list(UPSTREAM_COOKIES.items()):
+            cookie_sid, domain, cookie_path, name = key
+            expires_at = item.get("expires_at")
+            if expires_at is not None and expires_at <= now:
+                UPSTREAM_COOKIES.pop(key, None)
+                continue
+            domain_match = host == domain or host.endswith("." + domain)
+            path_match = path == cookie_path or path.startswith(cookie_path.rstrip("/") + "/") or cookie_path == "/"
+            if cookie_sid == (sid or "default") and domain_match and path_match and (secure or not item.get("secure")):
+                matches.append((len(cookie_path), name, item["value"]))
+    matches.sort(reverse=True)
+    return "; ".join(name + "=" + value for _, name, value in matches)
+
 
 def valid_http_url(url):
     p = urllib.parse.urlparse(url)
@@ -96,8 +177,11 @@ def _sig(data):
     return hmac.new(SECRET, data.encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def make_site_cookie(origin):
-    token = base64.urlsafe_b64encode(origin.encode()).decode().rstrip("=")
+def make_site_cookie(origin, sid):
+    # Bind the proxied origin to the visitor session so disconnect/lock applies
+    # to every iframe navigation and sub-request, not just the first page load.
+    payload = json.dumps({"origin": origin, "sid": sid or "default"}, separators=(",", ":"))
+    token = base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
     return token + "." + _sig(token)
 
 
@@ -110,7 +194,14 @@ def read_site_cookie(cookie_header):
             token, _, sig = v.partition(".")
             if hmac.compare_digest(sig, _sig(token)):
                 try:
-                    return base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
+                    decoded = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
+                    try:
+                        payload = json.loads(decoded)
+                        origin, sid = payload.get("origin"), payload.get("sid", "default")
+                    except Exception:  # compatibility with older single-origin cookie
+                        origin, sid = decoded, "default"
+                    if isinstance(origin, str) and valid_http_url(origin + "/") and isinstance(sid, str):
+                        return origin, sid
                 except Exception:
                     return None
     return None
@@ -120,9 +211,27 @@ def read_site_cookie(cookie_header):
 #  Shim injected into proxied HTML so single-page apps (neal.fun, etc.) believe they are at home
 # ----------------------------------------------------------------------------------------
 SHIM = r"""<script>(function(){
-var O=%(origin)s,P=%(path)s;
+var O=%(origin)s,P=%(path)s,I=%(internal)s,S=%(sid)s;
+window.__SOVIETOS_URL=O+P;
 try{history.replaceState(history.state,"",P)}catch(e){}
-function fix(u){try{var a=new URL(u,location.href);if(a.origin===O)return a.pathname+a.search+a.hash}catch(e){}return u}
+function announce(){
+ try{
+  var localUrl=new URL(location.href);
+  var remote=new URL(window.__SOVIETOS_URL||O+P);
+  if(localUrl.origin===location.origin && localUrl.pathname!==I+"/api/proxy"){
+   remote.pathname=localUrl.pathname;remote.search=localUrl.search;remote.hash=localUrl.hash;
+   window.__SOVIETOS_URL=remote.href;
+  }
+  parent.postMessage({type:"sos-viewer-navigation",url:window.__SOVIETOS_URL},location.origin);
+ }catch(e){}
+}
+var push=history.pushState,replace=history.replaceState;
+ history.pushState=function(){var r=push.apply(this,arguments);announce();return r};
+ history.replaceState=function(){var r=replace.apply(this,arguments);announce();return r};
+ addEventListener("popstate",announce);addEventListener("hashchange",announce);
+function local(u){var a=new URL(u,O+P);return a.origin===O?a.pathname+a.search+a.hash:null}
+function proxy(u,entry){return I+"/api/proxy?sid="+encodeURIComponent(S)+"&entry="+(entry?"1":"0")+"&url="+encodeURIComponent(u)}
+function fix(u){try{var a=new URL(String(u),O+P),l=local(a.href);return l||proxy(a.href,false)}catch(e){return u}}
 var f=window.fetch;
 if(f)window.fetch=function(i,o){try{if(typeof i==="string"||i instanceof URL){i=fix(String(i))}
  else if(i&&i.url){var n=fix(i.url);if(n!==i.url)i=new Request(n,i)}}catch(e){}return f.call(this,i,o)};
@@ -131,15 +240,22 @@ XMLHttpRequest.prototype.open=function(m,u){try{arguments[1]=fix(String(u))}catc
 document.addEventListener("click",function(e){
  if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey)return;
  var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;
- var h=a.getAttribute("href");if(!h||/^(#|javascript:|mailto:|tel:)/i.test(h))return;
- var u;try{u=new URL(h,O+location.pathname+location.search)}catch(x){return}
+ var h=a.getAttribute("href");if(!h||/^(#|javascript:|mailto:|tel:|data:|blob:)/i.test(h))return;
+ var u;try{u=new URL(h,O+P)}catch(x){return}
  if(u.protocol!=="http:"&&u.protocol!=="https:")return;
- var host=u.hostname.replace(/^(www|m)\./,"");
- var vid=(host==="youtube.com"&&/^\/(watch|shorts\/|live\/|playlist)/.test(u.pathname))||host==="youtu.be";
- var abs=/^https?:/i.test(h);
- if(u.origin===O&&!vid){if(!abs)return;e.preventDefault();location.href=u.pathname+u.search+u.hash;return}
+ e.preventDefault();var l=local(u.href);location.href=l||proxy(u.href,true);
+},true);
+document.addEventListener("submit",function(e){
+ var form=e.target;if(!form||!form.action)return;
+ var u;try{u=new URL(form.action,O+P)}catch(x){return}
+ if(u.origin===O)return;
  e.preventDefault();
- location.href="%(internal)s/api/proxy?url="+encodeURIComponent(u.href)+"&sid=%(sid)s";
+ if((form.method||"get").toLowerCase()==="get"){
+  var fd=new FormData(form);fd.forEach(function(v,k){if(typeof v==="string")u.searchParams.append(k,v)});
+  location.href=proxy(u.href,true);
+ }else{
+  form.action=proxy(u.href,true);form.submit();
+ }
 },true);
 })();</script>"""
 
@@ -148,8 +264,8 @@ def inject_shim(raw, origin, path_qs, sid):
     shim = SHIM % {
         "origin": json.dumps(origin),
         "path": json.dumps(path_qs).replace("</", "<\\/"),
-        "internal": INTERNAL,
-        "sid": re.sub(r"[^A-Za-z0-9_-]", "", sid or ""),
+        "internal": json.dumps(INTERNAL),
+        "sid": json.dumps(re.sub(r"[^A-Za-z0-9_-]", "", sid or "default")),
     }
     base = '<base href="%s">' % html.escape(path_qs, quote=True)
     raw = re.sub(rb"(?is)<meta[^>]+http-equiv\s*=\s*[\"']?content-security-policy[^>]*>", b"", raw)
@@ -296,7 +412,7 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             inner = path[len(INTERNAL):] or "/"
             if method == "GET":
                 return self._internal_get(inner, qs)
-            return self._internal_post(inner, body)
+            return self._internal_post(inner, body, qs)
 
         # The operator console itself
         site_origin = read_site_cookie(self.headers.get("Cookie"))
@@ -307,13 +423,19 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
 
         # Anything else belongs to the site currently open in the VIEWER
         if site_origin:
-            target = site_origin + path + (("?" + parsed.query) if parsed.query else "")
-            return self._proxy(target, method, body, entry=False, sid="")
+            origin, site_sid = site_origin
+            session = get_os(site_sid)
+            if session.locked:
+                return self._send(403, players.render_notice("ТЕРМИНАЛ ЗАБЛОКИРОВАН", "Введите код доступа."))
+            if not session.connected:
+                return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Выполните команду connect в терминале."))
+            target = origin + path + (("?" + parsed.query) if parsed.query else "")
+            return self._proxy(target, method, body, entry=False, sid=site_sid)
         return self._send(404, "404 Not Found", "text/plain")
 
     # ---- internal GET ---------------------------------------------------------------------
     def _internal_get(self, inner, qs):
-        sid = self.headers.get("X-Session") or qs.get("sid", [""])[0]
+        sid = normalize_sid(self.headers.get("X-Session") or qs.get("sid", [""])[0])
         os_inst = get_os(sid)
 
         if inner == "/api/state":
@@ -325,7 +447,25 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             return self._json(200, tele)
 
         if inner == "/api/proxy":
-            return self._viewer_entry(qs.get("url", [""])[0].strip(), sid, os_inst)
+            target = qs.get("url", [""])[0].strip()
+            if qs.get("entry", ["1"])[0] == "0":
+                if os_inst.locked:
+                    return self._send(403, "Locked", "text/plain")
+                if not os_inst.connected:
+                    return self._send(403, "Disconnected", "text/plain")
+                if not valid_http_url(target):
+                    return self._send(400, "bad request", "text/plain")
+                return self._proxy(target, "GET", b"", entry=False, sid=sid)
+            return self._viewer_entry(target, sid, os_inst)
+        if inner in ("/api/youtube-search", "/api/youtube-channel"):
+            if os_inst.locked or not os_inst.connected:
+                return self._json(403, {"error": "Unlock FakeOS and run connect first."})
+            try:
+                if inner.endswith("search"):
+                    return self._json(200, youtube_browser.search_channels(qs.get("q", [""])[0]))
+                return self._json(200, youtube_browser.channel_videos(qs.get("id", [""])[0]))
+            except Exception as exc:
+                return self._json(502, {"error": "YouTube error: " + str(exc)})
 
         if inner.startswith("/static/"):
             return self._serve_static(inner[len("/static/"):])
@@ -334,12 +474,22 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
     def _viewer_entry(self, url, sid, os_inst):
         if os_inst.locked:
             return self._send(403, players.render_notice("ТЕРМИНАЛ ЗАБЛОКИРОВАН", "Введите код доступа."))
+        if not os_inst.connected:
+            return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Выполните команду connect в терминале."))
         if not url:
             return self._send(400, "bad request", "text/plain")
         if not url.startswith(("http://", "https://")):
             url = "https://" + url
         if not valid_http_url(url):
             return self._send(400, players.render_notice("ОШИБКА", "Некорректный адрес."))
+
+        parsed_url = urllib.parse.urlparse(url)
+        youtube_host = (parsed_url.hostname or "").lower()
+        if (youtube_host == "youtube.com" or youtube_host.endswith(".youtube.com")) and urllib.parse.parse_qs(parsed_url.query).get("sos_channels") == ["1"]:
+            if not os_inst.connected:
+                return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Введите connect в терминале."))
+            initial_channel = urllib.parse.parse_qs(parsed_url.query).get("channel", [""])[0]
+            return self._send(200, youtube_browser.page(sid, initial_channel))
 
         # videos & special readers
         if players.is_direct_video_url(url) and not url.lower().split("?")[0].endswith(".m3u8"):
@@ -360,25 +510,44 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
         return self._proxy(url, "GET", b"", entry=True, sid=sid)
 
     # ---- internal POST --------------------------------------------------------------------
-    def _internal_post(self, inner, raw):
-        os_inst = get_os(self.headers.get("X-Session"))
+    def _internal_post(self, inner, raw, qs=None):
+        qs = qs or {}
+        sid = normalize_sid(self.headers.get("X-Session") or qs.get("sid", [""])[0])
+        os_inst = get_os(sid)
         try:
             data = json.loads(raw.decode("utf-8")) if raw else {}
         except Exception:
             data = {}
 
+        if inner == "/api/proxy":
+            if os_inst.locked:
+                return self._send(403, players.render_notice("ТЕРМИНАЛ ЗАБЛОКИРОВАН", "Введите код доступа."))
+            if not os_inst.connected:
+                return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Выполните команду connect в терминале."))
+            target = qs.get("url", [""])[0].strip()
+            if not target:
+                return self._send(400, "bad request", "text/plain")
+            return self._proxy(target, "POST", raw, entry=qs.get("entry", ["0"])[0] == "1", sid=sid)
+
+        if inner == "/api/activity":
+            if os_inst.locked:
+                return self._json(403, {"ok": False, "locked": True})
+            os_inst.touch_activity()
+            return self._json(200, {"ok": True})
+
         if inner == "/api/unlock":
             pw = str(data.get("password", "")).strip()
-            up = pw.upper()
-            is_sqli = ("' OR " in up) or ('" OR ' in up) or ("1=1" in up) or ("'1'='1" in up)
-            if pw == "1986" or is_sqli:
+            expected = os.environ.get("FAKEOS_LOCK_PASSWORD", "1986")
+            if hmac.compare_digest(pw, expected):
                 os_inst.locked = False
-                return self._json(200, {"ok": True, "locked": False, "bypass": is_sqli})
+                os_inst.touch_activity()
+                return self._json(200, {"ok": True, "locked": False})
             return self._json(401, {"ok": False, "error": "НЕВЕРНЫЙ КОД ДОСТУПА"})
 
         if inner == "/api/cmd":
             if os_inst.locked:
                 return self._json(403, {"error": "Терминал заблокирован"})
+            os_inst.touch_activity()
             res = os_inst.execute(data.get("command", ""))
             res["prompt"] = os_inst.prompt()
             res["telemetry"] = os_inst.get_telemetry()
@@ -410,6 +579,9 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             "Accept-Encoding": "identity",
             "Referer": origin + "/",
         }
+        upstream_cookie = _upstream_cookie_header(url, sid)
+        if upstream_cookie:
+            hdrs["Cookie"] = upstream_cookie
         if self.headers.get("Range"):
             hdrs["Range"] = self.headers["Range"]
         if method == "POST":
@@ -427,17 +599,27 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
 
         code = getattr(resp, "status", None) or getattr(resp, "code", 200)
         rh = resp.headers
+        _store_upstream_cookies(rh, url, sid)
 
         # redirects
         if code in (301, 302, 303, 307, 308) and rh.get("Location"):
             loc = urllib.parse.urljoin(url, rh["Location"])
             lp = urllib.parse.urlparse(loc)
-            if lp.scheme in ("http", "https") and "%s://%s" % (lp.scheme, lp.netloc) == origin and not entry:
+            request_url = urllib.parse.urlparse(self.path)
+            request_qs = urllib.parse.parse_qs(request_url.query)
+            is_fetch_proxy = (request_url.path == INTERNAL + "/api/proxy" and request_qs.get("entry") == ["0"])
+            same_origin = lp.scheme in ("http", "https") and "%s://%s" % (lp.scheme, lp.netloc) == origin
+            fetch_dest = (self.headers.get("Sec-Fetch-Dest") or "").lower()
+            is_document = fetch_dest in ("iframe", "frame", "document")
+            if same_origin and not entry and not is_fetch_proxy:
                 new = lp.path + (("?" + lp.query) if lp.query else "")
-            elif entry or (self.headers.get("Sec-Fetch-Dest") or "") in ("iframe", "frame", "document"):
-                new = INTERNAL + "/api/proxy?sid=%s&url=%s" % (sid, urllib.parse.quote(loc, safe=""))
+            elif entry or is_fetch_proxy or is_document:
+                # Keep every cross-origin redirect inside the proxy. Use entry=1 for
+                # top-level/frame navigation and entry=0 for fetch/XHR/subresources.
+                entry_flag = "0" if is_fetch_proxy or (not entry and not is_document) else "1"
+                new = INTERNAL + "/api/proxy?sid=%s&entry=%s&url=%s" % (sid, entry_flag, urllib.parse.quote(loc, safe=""))
             else:
-                new = loc
+                new = INTERNAL + "/api/proxy?sid=%s&entry=0&url=%s" % (sid, urllib.parse.quote(loc, safe=""))
             return self._send(302 if code in (301, 302, 303) else code, b"", "text/plain", {"Location": new})
 
         ctype = rh.get("Content-Type", "application/octet-stream")
@@ -448,10 +630,8 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
                 "Этот сайт защищён от ботов (Cloudflare) и не пускает серверный шлюз. "
                 "Откройте его напрямую в новой вкладке.", entry and url or origin))
         extra = {}
-        if entry and is_html:
-            extra["Set-Cookie"] = "%s=%s; Path=/; SameSite=Lax; HttpOnly" % (SITE_COOKIE, make_site_cookie(origin))
-        elif entry:
-            extra["Set-Cookie"] = "%s=%s; Path=/; SameSite=Lax; HttpOnly" % (SITE_COOKIE, make_site_cookie(origin))
+        if entry:
+            extra["Set-Cookie"] = "%s=%s; Path=/; SameSite=Lax; HttpOnly" % (SITE_COOKIE, make_site_cookie(origin, sid))
 
         if is_html:
             raw = resp.read(MAX_HTML)
