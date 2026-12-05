@@ -1,0 +1,2 @@
+# SovietOS dependencies
+# Python standard library used mostly, no heavy external deps required!
