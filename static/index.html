@@ -56,6 +56,7 @@
       </div>
       <div class="top-actions">
         <div id="operator-outfit-badge" class="outfit-badge" title="helpername=soviet_outfit_modulator">УНИФОРМА: ГОСТ-ОРДЕР</div>
+        <button id="crt-btn" class="crt-btn" title="ЭЛТ-эффект на всём экране (команда crt)">[ ЭЛТ ]</button>
         <button id="lock-btn" class="crt-btn" title="Заблокировать">[ БЛОК ]</button>
       </div>
     </header>
@@ -85,6 +86,7 @@
         <div class="panel-header">
           <span>[ VIEWER // ВНУТРЕННИЙ ШЛЮЗ ]</span>
           <div class="viewer-controls">
+            <button id="viewer-fx-btn" class="crt-btn" title="ЭЛТ-эффект поверх VIEWER (команда viewerfx)">[ FX ]</button>
             <button id="viewer-reload-btn" class="crt-btn" title="Перезагрузить">[ ⟳ ]</button>
             <button id="viewer-ext-btn" class="crt-btn" title="Открыть в новой вкладке">[ ↗ ]</button>
             <button id="viewer-expand-btn" class="crt-btn">[ MAX ]</button>
@@ -98,8 +100,8 @@
           <span>Быстрый доступ:</span>
           <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/Soviet_space_program">Wiki: Космос</button>
           <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/BESM">Wiki: БЭСМ</button>
-          <button type="button" class="preset-btn" data-url="https://www.youtube.com/watch?v=dQw4w9WgXcQ">YouTube Тест</button>
-          <button type="button" class="preset-btn" data-url="https://neal.fun/">neal.fun</button>
+          <button type="button" class="preset-btn" data-newtab="https://www.youtube.com/" title="Открывает сам YouTube в новой вкладке">▶ YouTube ↗</button>
+          <button type="button" class="preset-btn" data-newtab="https://neal.fun/" title="Открывает neal.fun в новой вкладке">neal.fun ↗</button>
         </div>
         <div class="iframe-wrapper">
           <iframe id="web-viewer" src="about:blank" referrerpolicy="origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe>

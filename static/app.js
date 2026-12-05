@@ -100,7 +100,14 @@ document.addEventListener("DOMContentLoaded", () => {
       clearInterval(hearts);
       if (on) { burst("♥", "", 3); hearts = setInterval(() => burst("♥", "", 1), 1600); }
     }
-    function setVisible(v) { dock.style.display = v ? "" : "none"; }
+    function setVisible(v) {
+      const was = dock.classList.contains("on");
+      dock.classList.toggle("on", v);
+      if (v && !was) {
+        goTo(perchIdx, true);
+        setTimeout(() => say("Привет! Я " + (window.erAssistantName || "Эр-чан") + "! (^◡^)", 3000), 300);
+      }
+    }
 
     // ---- blinking ----
     (function blinkLoop() {
@@ -120,7 +127,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ---- idle: hop to another perch and chat ----
     setInterval(() => {
-      if (dock.style.display === "none" || document.hidden) return;
+      if (!dock.classList.contains("on") || document.hidden) return;
       if (Math.random() > 0.55) {
         goTo(perchIdx + 1 + Math.floor(Math.random() * 3));
         setTimeout(() => say(phrases[Math.floor(Math.random() * phrases.length)]), 1000);
@@ -128,9 +135,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 12000);
 
     goTo(0, true);
-    setTimeout(() => say("Привет! Я " + (window.erAssistantName || "Эр-чан") + "! (^◡^)", 3000), 700);
 
-    return { say, salute, setBlush, setVisible };
+    return { say, salute, setBlush, setVisible, isOn: () => dock.classList.contains("on") };
   })();
 
   const lockScreen = document.getElementById("lock-screen");
@@ -164,6 +170,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const div = document.createElement("div");
     div.className = "term-line " + className;
     div.textContent = text;
+    termOutput.appendChild(div);
+    termOutput.scrollTop = termOutput.scrollHeight;
+  }
+
+  function appendLink(label, url) {
+    const div = document.createElement("div");
+    div.className = "term-line";
+    const a = document.createElement("a");
+    a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.textContent = label + " ↗"; a.style.color = "inherit";
+    div.appendChild(a);
     termOutput.appendChild(div);
     termOutput.scrollTop = termOutput.scrollHeight;
   }
@@ -212,6 +229,31 @@ document.addEventListener("DOMContentLoaded", () => {
     if (typeof data.girl_visible === "boolean") {
       er.setVisible(data.girl_visible);
     }
+    if (typeof data.crt === "boolean") document.body.classList.toggle("no-crt", !data.crt);
+    if (typeof data.viewer_fx === "boolean") {
+      document.body.classList.toggle("viewer-clean", !data.viewer_fx);
+      updateFxHole();
+    }
+    if (typeof data.theme === "string") document.body.setAttribute("data-theme", data.theme);
+  }
+
+  // Cut a hole in the scanline/vignette overlays over the VIEWER when viewer effects are off
+  function updateFxHole() {
+    const overlays = document.querySelectorAll(".crt-scanlines, .crt-vignette");
+    const wrap = document.querySelector(".iframe-wrapper");
+    const clean = document.body.classList.contains("viewer-clean") && !document.body.classList.contains("no-crt");
+    overlays.forEach((o) => {
+      if (!clean || !wrap) { o.style.clipPath = ""; return; }
+      const r = wrap.getBoundingClientRect();
+      const W = window.innerWidth, H = window.innerHeight;
+      o.style.clipPath = "path(evenodd, 'M0 0H" + W + "V" + H + "H0Z M" + r.left + " " + r.top +
+        "H" + r.right + "V" + r.bottom + "H" + r.left + "Z')";
+    });
+  }
+  window.addEventListener("resize", updateFxHole);
+  if (window.ResizeObserver) {
+    const w = document.querySelector(".iframe-wrapper");
+    if (w) new ResizeObserver(updateFxHole).observe(w);
   }
 
   async function pollState() {
@@ -269,6 +311,11 @@ document.addEventListener("DOMContentLoaded", () => {
         er.say("Включаю эфир! 📺");
       }
       if (data.action === "er_salute") er.salute();
+      if (data.action === "er_say" && data.text) er.say(data.text, 3500);
+      if (data.action === "open_external" && data.url) {
+        const w = window.open(data.url, "_blank", "noopener");
+        if (!w) appendLink("Открыть: " + data.url, data.url);   // popup blocked -> clickable link
+      }
       if (data.action === "update_er_name") er.say("Теперь меня зовут " + data.er_name + "! ♡");
       if (data.action === "horny_on") er.say("Ой... я краснею! (⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", 3000);
       if (data.action === "horny_off") er.say("Фух, снова по уставу! ★");
@@ -343,6 +390,12 @@ document.addEventListener("DOMContentLoaded", () => {
     expandBtn.textContent = isMax ? "[ MIN ]" : "[ MAX ]";
   });
 
+  // Effect buttons run the same commands as the terminal
+  const crtBtn = document.getElementById("crt-btn");
+  const vfxBtn = document.getElementById("viewer-fx-btn");
+  if (crtBtn) crtBtn.addEventListener("click", () => sendCommand("crt toggle"));
+  if (vfxBtn) vfxBtn.addEventListener("click", () => sendCommand("viewerfx toggle"));
+
   // Viewer: reload + open in a new tab
   const reloadBtn = document.getElementById("viewer-reload-btn");
   const extBtn = document.getElementById("viewer-ext-btn");
@@ -358,7 +411,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // Preset Buttons
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      openInViewer(btn.dataset.url);
+      if (btn.dataset.newtab) {
+        window.open(btn.dataset.newtab, "_blank", "noopener");   // bookmark to the site itself
+      } else {
+        openInViewer(btn.dataset.url);
+      }
     });
   });
 

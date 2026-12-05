@@ -442,6 +442,11 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
 
         ctype = rh.get("Content-Type", "application/octet-stream")
         is_html = "text/html" in ctype.lower()
+        if is_html and (rh.get("cf-mitigated") or (code in (403, 429, 503) and "cloudflare" in rh.get("Server", "").lower())):
+            return self._send(200, players.render_notice(
+                "САЙТ ТРЕБУЕТ ПРОВЕРКУ БРАУЗЕРА",
+                "Этот сайт защищён от ботов (Cloudflare) и не пускает серверный шлюз. "
+                "Откройте его напрямую в новой вкладке.", entry and url or origin))
         extra = {}
         if entry and is_html:
             extra["Set-Cookie"] = "%s=%s; Path=/; SameSite=Lax; HttpOnly" % (SITE_COOKIE, make_site_cookie(origin))

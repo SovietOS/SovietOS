@@ -1,6 +1,11 @@
+import ast
 import ctypes
+import operator
 import os
+import random
+import re
 import time
+import urllib.parse
 
 # Optional C helper (native/sos.c). Built on the fly if a compiler exists; otherwise pure Python is used.
 _LIB = None
@@ -19,7 +24,44 @@ def _load_native():
         _LIB = None
 _load_native()
 
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+def _safe_calc(expr):
+    """Tiny arithmetic evaluator (numbers, + - * / // % **, parentheses). No names, no calls."""
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, ast.BinOp):
+            if isinstance(n.op, ast.Pow):
+                a, b = ev(n.left), ev(n.right)
+                if abs(b) > 64 or abs(a) > 1e6:
+                    raise ValueError("слишком большая степень")
+                return a ** b
+            return _OPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.operand))
+        raise ValueError("недопустимое выражение")
+    if len(expr) > 100:
+        raise ValueError("слишком длинно")
+    res = ev(ast.parse(expr, mode="eval"))
+    return round(res, 10) if isinstance(res, float) else res
+
+
 class FakeOS:
+    DIRS = ("/", "/etc", "/home", "/home/operator", "/var", "/var/log")
+
+    FORTUNES = (
+        "План пятилетки выполнен за четыре года! ★",
+        "Хороший оператор не перезагружает — он ждёт.",
+        "Кто рано встаёт, тому БЭСМ даёт процессорное время.",
+        "Чай — основа любой вычислительной системы. ☕",
+        "Товарищ, твой код одобрен партией.",
+        "Нет такой ошибки, которую нельзя списать на ядро.",
+    )
+
     def __init__(self):
         self.boot_time = time.time()
         self.host = "СОВЕТ-1986"
@@ -30,7 +72,10 @@ class FakeOS:
         self.horny_mode = False
         self.outfit_state = "standard" # standard or blush (flustered)
         self.er_name = "Эр-чан"
-        self.girl_visible = True
+        self.girl_visible = False   # Er-chan is OFF by default (use: anime on)
+        self.crt = True              # scanlines + vignette over the whole screen
+        self.viewer_fx = True        # same effect, but over the VIEWER only
+        self.theme = "green"
         self.history = []
         self.fs = {
             "/etc/motd": "ДОБРО ПОЖАЛОВАТЬ В СОВЕТ-OS v1.986\nСИСТЕМА ГОТОВА К РАБОТЕ. ВВЕДИТЕ 'help' ДЛЯ СПИСКА КОМАНД.",
@@ -59,6 +104,10 @@ class FakeOS:
             "uptime": elapsed,
             "connected": self.connected,
             "locked": self.locked,
+            "crt": self.crt,
+            "viewer_fx": self.viewer_fx,
+            "theme": self.theme,
+            "girl_visible": self.girl_visible,
             "host": self.host,
             "user": self.user
         }
@@ -75,22 +124,28 @@ class FakeOS:
         if cmd == "help":
             help_text = (
                 "ДОСТУПНЫЕ КОМАНДЫ СОВЕТ-OS:\n"
-                "  sysinfo          - Телеметрия ЦП, памяти и системы\n"
-                "  ps               - Активные процессы ядра\n"
-                "  ls               - Список файлов в текущем каталоге\n"
-                "  cat <файл>       - Прочитать содержимое файла\n"
-                "  open <url>       - Открыть видео, Wikipedia или сайт ВНУТРИ окна VIEWER\n"
-                "  connect          - Подключить внешний шлюз связи\n"
-                "  disconnect       - Отключить внешний шлюз связи\n"
-                "  whoami           - Текущий оператор\n"
-                "  uptime           - Время непрерывной работы\n"
-                "  history          - История команд\n"
-                "  lock             - Заблокировать терминал\n"
-                "  horny            - Включить/выключить 'HORNY MODE' (розовый неон, Эр-чан смущается)\n"
-                "  anime [on|off]   - Показать/скрыть аниме-помощницу (ER-chan)\n"
-                "  salute           - Эр-чан отдаёт честь\n"
-                "  setname <имя>    - Настроить имя аниме-помощницы (helpername=er_name_configurator)\n"
-                "  clear            - Очистить экран терминала"
+                " СИСТЕМА\n"
+                "  sysinfo | ps | uptime | whoami | date | about\n"
+                "  history [clear]  - История команд\n"
+                "  lock | clear\n"
+                " ФАЙЛЫ\n"
+                "  ls | pwd | cd <каталог> | cat <файл> | echo <текст>\n"
+                " СЕТЬ И VIEWER\n"
+                "  open <url>       - Открыть видео/сайт ВНУТРИ окна VIEWER\n"
+                "  yt [запрос]      - Открыть YouTube (новая вкладка), можно с поиском\n"
+                "  neal             - Открыть neal.fun (новая вкладка)\n"
+                "  bookmarks        - Список закладок\n"
+                "  connect | disconnect\n"
+                " ЭКРАН\n"
+                "  crt [on|off]     - ЭЛТ-эффект (линии + виньетка) на всём экране\n"
+                "  viewerfx [on|off]- ЭЛТ-эффект только поверх VIEWER\n"
+                "  theme <green|amber|ice|list> - Цвет люминофора\n"
+                "  horny [on|off]   - Розовый неон, Эр-чан смущается\n"
+                " ЭР-ЧАН (по умолчанию выключена)\n"
+                "  anime [on|off]   - Показать/скрыть Эр-чан\n"
+                "  salute | say <текст> | setname <имя>\n"
+                " РАЗНОЕ\n"
+                "  calc <выражение> | roll [NdM] | fortune"
             )
             return {"output": help_text, "action": None}
         elif cmd == "sysinfo":
@@ -120,12 +175,29 @@ class FakeOS:
                 "action": None
             }
         elif cmd == "ls":
-            items = []
-            for path in sorted(self.fs.keys()):
-                if path.startswith(self.cwd):
-                    items.append(path.split("/")[-1])
-            items.extend(["/etc/motd", "/var/log/kernel.log"])
-            return {"output": "  ".join(items), "action": None}
+            items = set()
+            for path in self.fs:
+                d, _, name = path.rpartition("/")
+                if (d or "/") == self.cwd:
+                    items.add(name)
+            for d in self.DIRS:
+                parent, _, name = d.rpartition("/")
+                if d != "/" and (parent or "/") == self.cwd:
+                    items.add(name + "/")
+            return {"output": "  ".join(sorted(items)) or "(пусто)", "action": None}
+        elif cmd == "pwd":
+            return {"output": self.cwd, "action": None}
+        elif cmd == "cd":
+            target = args[0] if args else "/home/operator"
+            if target == "..":
+                target = self.cwd.rsplit("/", 1)[0] or "/"
+            elif not target.startswith("/"):
+                target = (self.cwd.rstrip("/") + "/" + target)
+            target = target.rstrip("/") or "/"
+            if target in self.DIRS:
+                self.cwd = target
+                return {"output": "", "action": None}
+            return {"output": f"cd: {args[0] if args else target}: Нет такого каталога", "action": None}
         elif cmd == "cat":
             if not args:
                 return {"output": "Ошибка: укажите имя файла (например: cat readme.txt)", "action": None}
@@ -221,5 +293,69 @@ class FakeOS:
                 "girl_visible": self.girl_visible,
                 "er_name": self.er_name
             }
+        elif cmd == "date":
+            return {"output": time.strftime("%Y-%m-%d %H:%M:%S (время сервера)"), "action": None}
+        elif cmd == "echo":
+            return {"output": " ".join(args), "action": None}
+        elif cmd == "about":
+            return {"output": (
+                "      ★\n"
+                "   СОВЕТ-OS v1.986 // FakeOS\n"
+                f"   Узел: {self.host}   Оператор: {self.user}\n"
+                f"   Тема: {self.theme}   ЭЛТ: {'вкл' if self.crt else 'выкл'}   Эр-чан: {'видима' if self.girl_visible else 'скрыта'}"
+            ), "action": None}
+        elif cmd == "calc":
+            if not args:
+                return {"output": "Использование: calc 2+2*(3-1)", "action": None}
+            try:
+                return {"output": str(_safe_calc(" ".join(args))), "action": None}
+            except Exception as exc:
+                return {"output": f"calc: ошибка ({exc})", "action": None}
+        elif cmd == "roll":
+            n, sides = 1, 6
+            if args:
+                m = re.match(r"^(\d{0,2})d?(\d{1,4})$", args[0].lower())
+                if m:
+                    n = int(m.group(1) or 1) or 1
+                    sides = max(2, int(m.group(2)))
+            rolls = [random.randint(1, sides) for _ in range(n)]
+            return {"output": f"{n}d{sides}: {' + '.join(map(str, rolls))} = {sum(rolls)}", "action": None}
+        elif cmd == "fortune":
+            return {"output": random.choice(self.FORTUNES), "action": None}
+        elif cmd in ("crt", "viewerfx"):
+            attr = "crt" if cmd == "crt" else "viewer_fx"
+            arg = args[0].lower() if args else "toggle"
+            if arg in ("on", "1", "true"):
+                setattr(self, attr, True)
+            elif arg in ("off", "0", "false"):
+                setattr(self, attr, False)
+            else:
+                setattr(self, attr, not getattr(self, attr))
+            label = "ЭЛТ-эффект (весь экран)" if cmd == "crt" else "ЭЛТ-эффект поверх VIEWER"
+            return {"output": f"[ЭКРАН] {label}: {'ВКЛЮЧЁН' if getattr(self, attr) else 'ВЫКЛЮЧЕН'}.", "action": "fx"}
+        elif cmd == "theme":
+            themes = ("green", "amber", "ice")
+            arg = args[0].lower() if args else "list"
+            if arg in themes:
+                self.theme = arg
+                return {"output": f"[ЭКРАН] Люминофор: {arg}.", "action": "fx"}
+            return {"output": "Темы: " + ", ".join(themes) + f"  (сейчас: {self.theme}). Пример: theme amber", "action": None}
+        elif cmd in ("bookmarks", "bm"):
+            return {"output": "ЗАКЛАДКИ:\n  yt [запрос]  - https://www.youtube.com\n  neal         - https://neal.fun", "action": None}
+        elif cmd == "yt":
+            if args:
+                url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(" ".join(args))
+            else:
+                url = "https://www.youtube.com/"
+            return {"output": f"[ЗАКЛАДКА] YouTube: {url}", "action": "open_external", "url": url}
+        elif cmd == "neal":
+            return {"output": "[ЗАКЛАДКА] neal.fun: https://neal.fun/", "action": "open_external", "url": "https://neal.fun/"}
+        elif cmd == "say":
+            if not args:
+                return {"output": "Использование: say <текст>", "action": None}
+            if not self.girl_visible:
+                return {"output": "Эр-чан скрыта. Включите её: anime on", "action": None}
+            text = " ".join(args)[:120]
+            return {"output": f"[{self.er_name.upper()}] {text}", "action": "er_say", "text": text}
         else:
             return {"output": f"soviet_sh: команда не найдена: {cmd} (введите 'help')", "action": None}

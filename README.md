@@ -19,7 +19,17 @@ Run locally: `python3 main.py` → http://localhost:8080
   (speed, loop, PiP, fullscreen, keyboard: space/←/→/↑/↓/m/f), Wikipedia reader mode.
 - Proxy only works after unlocking the terminal; private/local network addresses are blocked.
 
-## Er-chan
-Commands: `anime on|off`, `salute`, `setname <name>`, `horny` (pink neon, she blushes).
+## Commands (type `help` in the terminal)
+`sysinfo ps uptime whoami date about history lock clear` · `ls pwd cd cat echo` ·
+`open <url>` `yt [query]` `neal` `bookmarks` `connect` `disconnect` ·
+`crt [on|off]` (scanlines on the whole screen) `viewerfx [on|off]` (scanlines over the viewer only) `theme green|amber|ice` `horny` ·
+`calc` `roll 2d6` `fortune`. Top-bar buttons **[ ЭЛТ ]** and viewer **[ FX ]** do the same as `crt` / `viewerfx`.
+
+## Bookmarks
+**▶ YouTube ↗** and **neal.fun ↗** open the real sites in a new tab (they block embedding / bot-check servers).
+Paste a YouTube *video* link into the URL bar to watch it inside the viewer.
+
+## Er-chan (off by default — type `anime on`)
+Commands: `anime on|off`, `salute`, `say <text>`, `setname <name>`, `horny` (pink neon, she blushes).
 Sprites are 40×48 px in `static/` (`er_body.png`, `er_body_blush.png`, `er_arm.png`);
 regenerate with `python3 tools/make_sprites.py` (run from the repo root).

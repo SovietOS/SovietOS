@@ -293,7 +293,7 @@ html, body {
 }
 
 .term-line.cmd-echo {
-  color: #8aff9c;
+  color: color-mix(in srgb, var(--phosphor) 70%, white);
   font-weight: bold;
 }
 
@@ -307,7 +307,7 @@ html, body {
 }
 
 .prompt {
-  color: #8aff9c;
+  color: color-mix(in srgb, var(--phosphor) 70%, white);
   font-size: 13px;
   white-space: nowrap;
 }
@@ -399,6 +399,21 @@ html, body {
 }
 
 
+/* THEMES (phosphor colour). Horny mode below overrides these. */
+body[data-theme="amber"] {
+  --bg-dark: #0a0702; --panel-bg: #120d04; --border-green: #6b4a12;
+  --phosphor: #ffb000; --phosphor-dim: #b37b00; --phosphor-glow: rgba(255, 176, 0, 0.25);
+}
+body[data-theme="ice"] {
+  --bg-dark: #02070c; --panel-bg: #06121b; --border-green: #1f5a7a;
+  --phosphor: #6fd8ff; --phosphor-dim: #3d9fc7; --phosphor-glow: rgba(111, 216, 255, 0.25);
+}
+body[data-theme="amber"] .meter-fill, body[data-theme="amber"] .status-dot.online { background: #ffb000; }
+body[data-theme="ice"] .meter-fill, body[data-theme="ice"] .status-dot.online { background: #6fd8ff; }
+
+/* CRT effect switches (crt / viewerfx commands) */
+body.no-crt .crt-scanlines, body.no-crt .crt-vignette { display: none; }
+
 /* HORNY MODE THEME (Pink/Magenta Passion) */
 body.horny-mode {
   --bg-dark: #120409;
@@ -445,6 +460,7 @@ body.horny-mode .outfit-badge {
 
 /* ===================== ER-CHAN (pixel assistant) ===================== */
 .er-dock {
+  display: none;                        /* Er-chan is off until `anime on` */
   --s: 2;                               /* pixel scale: 40x48 sprite -> 80x96 */
   position: fixed;
   left: 0; top: 0;
@@ -456,6 +472,7 @@ body.horny-mode .outfit-badge {
   filter: drop-shadow(0 0 6px rgba(74, 246, 102, 0.55));
 }
 @media (max-width: 700px) { .er-dock { --s: 1.5; } }
+.er-dock.on { display: block; }
 .er-dock.ghost { opacity: 0.25; }       /* fades when the mouse is over her */
 body.horny-mode .er-dock { filter: drop-shadow(0 0 9px rgba(255, 51, 153, 0.8)); }
 
