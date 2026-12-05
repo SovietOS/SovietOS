@@ -828,6 +828,13 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 def main():
+    try:
+        import yt_dlp
+        version = getattr(getattr(yt_dlp, 'version', None), '__version__', 'installed')
+        print('[YT] yt-dlp ready: ' + str(version), flush=True)
+    except ImportError:
+        print('[YT] ERROR: yt-dlp missing. Run: python -m pip install -r requirements.txt', flush=True)
+    print('[YT] YouTube Data API key: ' + ('configured' if os.environ.get('YOUTUBE_API_KEY') else 'not configured (public sources will be used)'), flush=True)
     server = ThreadingHTTPServer(("0.0.0.0", PORT), SovietHandler)
     print("СОВЕТ-OS // Сервер запущен на http://0.0.0.0:%d (Код доступа: 1986)" % PORT, flush=True)
     try:

@@ -1,2 +1,2 @@
-# SovietOS dependencies
-# Python standard library used mostly, no heavy external deps required!
+# YouTube channel/video metadata extraction (no media is downloaded by FakeOS).
+yt-dlp==2026.11.23

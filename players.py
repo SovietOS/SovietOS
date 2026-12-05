@@ -223,30 +223,34 @@ def render_youtube_player(info):
     if plist:
         extra += "&list=" + urllib.parse.quote(plist)
 
-    # Use maintained instances listed by the Invidious project. Their playback pages
-    # don't load YouTube's official ad player; their availability is outside this app's control.
+    # Use the maintained public Invidious directory (API-capable instances first),
+    # with a sensible offline fallback order. This avoids starting with a known CAPTCHA
+    # or less responsive server when another maintained instance is available.
+    try:
+        import youtube_browser
+        bases = list(youtube_browser.get_instance_bases())
+    except Exception:
+        bases = []
+    defaults = [
+        "https://yt.chocolatemoo53.com",
+        "https://invidious.nerdvpn.de",
+        "https://inv.nadeko.net",
+        "https://invidious.tiekoetter.com",
+    ]
+    bases = list(dict.fromkeys(bases + defaults))[:5]
     sources = []
-    if vid:
-        for label, base in (
-            ("NO-ADS 1", "https://invidious.nerdvpn.de"),
-            ("NO-ADS 2", "https://invidious.tiekoetter.com"),
-            ("NO-ADS 3", "https://yt.chocolatemoo53.com"),
-            ("NO-ADS 4", "https://inv.nadeko.net"),
-        ):
-            sources.append((label, base + "/embed/" + vid + "?autoplay=1" + extra))
-    else:
-        for label, base in (
-            ("NO-ADS 1", "https://invidious.nerdvpn.de"),
-            ("NO-ADS 2", "https://invidious.tiekoetter.com"),
-            ("NO-ADS 3", "https://yt.chocolatemoo53.com"),
-            ("NO-ADS 4", "https://inv.nadeko.net"),
-        ):
-            sources.append((label, base + "/embed/videoseries?list=" + urllib.parse.quote(plist) + "&autoplay=1" + extra))
+    for index, base in enumerate(bases, 1):
+        if vid:
+            source_url = base + "/embed/" + vid + "?autoplay=1" + extra
+        else:
+            source_url = base + "/embed/videoseries?list=" + urllib.parse.quote(plist) + "&autoplay=1" + extra
+        sources.append(("NO-ADS " + str(index), source_url))
     sources += [
         ("YOUTUBE (ADS POSSIBLE)", "https://www.youtube-nocookie.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0" + extra),
         ("YOUTUBE DIRECT", "https://www.youtube.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0" + extra),
     ]
-    no_ads_url = ("https://invidious.nerdvpn.de/watch?v=" + vid) if vid else ("https://invidious.nerdvpn.de/playlist?list=" + plist)
+    preferred = bases[0] if bases else defaults[0]
+    no_ads_url = (preferred + "/watch?v=" + vid) if vid else (preferred + "/playlist?list=" + plist)
     return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext, no_ads_url)
 
 

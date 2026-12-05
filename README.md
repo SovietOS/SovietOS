@@ -1,11 +1,13 @@
-# СОВЕТ-OS (SovietOS) v21
+# СОВЕТ-OS (SovietOS) v23
 
 Retro Soviet terminal workstation with an animated pixel-art assistant, Эр-чан.
-Default access code: `1986`. Python standard library only — no dependencies.
+Default access code: `1986`. Most of the app uses the Python standard library. The YouTube directory uses `yt-dlp` for channel and video metadata; install it with `pip install -r requirements.txt`.
 
-## Run locally
+## Run locally (Windows)
 
-`python3 main.py` → http://localhost:8080
+Double-click `START_WINDOWS.bat`. It installs `requirements.txt` (including yt-dlp) and starts the app.
+
+Manual setup: `python -m pip install -r requirements.txt`, then `python main.py` → http://localhost:8080.
 
 ## Deploy: GitHub → Render.com
 
@@ -32,7 +34,9 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
 - Type `yt` to open the channel directory in VIEWER. Search for channels, select one, and browse
   its video list with upload dates and view counts. Select a video to play it inside VIEWER.
 - YouTube watch / youtu.be / shorts / playlists and Vimeo/direct video links are also supported.
-- YouTube playback tries public Invidious frontends first and includes a direct `NO-ADS LINK`; the official YouTube player is an explicitly-labelled fallback where ads may appear. Public frontends can be temporarily unavailable.
+- Channel lookup uses the maintained `yt-dlp` channel-filter extractor first, then groups ordinary video-search hits by channel ID if YouTube ignores the channel filter. It then tries the configured YouTube Data API / Invidious / YouTube page fallbacks. Video lookup uses `yt-dlp`, the configured Data API, Invidious, YouTube page data and RSS as fallbacks. YouTube can still rate-limit automated requests.
+- YouTube playback opens a public Invidious player first and includes a direct `NO-ADS LINK`; the official YouTube player is an explicitly-labelled fallback where ads may appear. Public frontends can still be temporarily unavailable.
+- Optional: set `YOUTUBE_API_KEY` on Render to use the official YouTube Data API as an additional metadata source. Keep it private; do not put it in `static/` files. If lookup fails, open Render → Logs and search for `[YT]`; the server now reports missing `yt-dlp` and extractor/network errors there.
 
 ## Commands
 
@@ -61,3 +65,8 @@ Create an OAuth 2.0 Web application in Google Cloud Console and configure these 
 - `GOOGLE_REDIRECT_URI` = `https://YOUR-DOMAIN/__sos/oauth/google/callback`
 
 Add the exact redirect URI to the OAuth client in Google Cloud. For local testing, use the matching `http://localhost:8080/__sos/oauth/google/callback` URI and register the local origin as an authorized JavaScript origin if the console requests one. The app requests only `openid email profile`. This signs the Google identity into FakeOS; it does not embed Gmail/Drive or share browser cookies with the proxy.
+
+
+## Verify / test
+
+From the project folder run `python -m unittest discover -s tests -v`. The included tests check YouTube channel parsing, channel fallback grouping, date/view metadata, the generated Viewer page, and the HTTP routes/session restrictions. These are offline tests; live YouTube results still depend on YouTube and public-source availability.

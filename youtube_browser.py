@@ -1,6 +1,8 @@
 import json
 import re
 import time
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 import urllib.error
 import urllib.parse
@@ -18,11 +20,15 @@ _CACHE_TTL = 90
 # Public instances listed by the Invidious project documentation. Their uptime and
 # YouTube backend access can vary, so every request has a short timeout and fallback.
 INVIDIOUS_INSTANCES = (
-    'https://invidious.nerdvpn.de',
-    'https://invidious.tiekoetter.com',
+    # Playback-only or legacy fallbacks. API availability is checked separately.
     'https://yt.chocolatemoo53.com',
+    'https://invidious.nerdvpn.de',
     'https://inv.nadeko.net',
+    'https://invidious.tiekoetter.com',
 )
+_INSTANCE_CACHE = (0.0, (), ())  # expires, API bases, playback bases
+_INSTANCE_TTL = 900
+YOUTUBE_API_KEY = os.environ.get('YOUTUBE_API_KEY', '').strip()
 
 
 def _request_json(url, timeout=7):
@@ -55,116 +61,327 @@ def _invidious_thumbnail(items, fallback=''):
     return fallback
 
 
+def _instance_lists():
+    """Refresh official instance metadata and separate API-capable from playback hosts."""
+    global _INSTANCE_CACHE
+    now = time.monotonic()
+    if _INSTANCE_CACHE[0] > now and _INSTANCE_CACHE[1]:
+        return _INSTANCE_CACHE[1], _INSTANCE_CACHE[2]
+
+    api_bases, playback_bases = [], []
+    try:
+        data = _request_json('https://api.invidious.io/instances.json?sort_by=health', timeout=5)
+        if isinstance(data, list):
+            for row in data:
+                details = {}
+                raw_url = ''
+                if isinstance(row, (list, tuple)) and len(row) >= 2:
+                    raw_url, details = row[0], row[1]
+                elif isinstance(row, dict):
+                    details = row
+                    raw_url = row.get('uri') or row.get('url') or ''
+                if not isinstance(details, dict):
+                    continue
+                # The directory's first array value is often a bare hostname. Use
+                # details.uri, which is the canonical HTTPS origin.
+                url = details.get('uri') or raw_url
+                if not isinstance(url, str):
+                    continue
+                if '://' not in url:
+                    url = 'https://' + url
+                parsed = urllib.parse.urlparse(url)
+                host = (parsed.hostname or '').lower()
+                if parsed.scheme != 'https' or not host:
+                    continue
+                if not re.fullmatch(r'[a-z0-9.-]+', host) or '..' in host:
+                    continue
+                base = 'https://' + host
+                if base not in playback_bases:
+                    playback_bases.append(base)
+                if details.get('api') is True and base not in api_bases:
+                    api_bases.append(base)
+    except Exception:
+        pass
+
+    # Only use a known API endpoint for data. Do not send API traffic to instances
+    # that explicitly report api=false; that caused the previous lookup to stall.
+    if not api_bases:
+        api_bases = ['https://yt.chocolatemoo53.com']
+    if not playback_bases:
+        playback_bases = list(INVIDIOUS_INSTANCES)
+    else:
+        playback_bases.extend(base for base in INVIDIOUS_INSTANCES if base not in playback_bases)
+    # Prefer the API-enabled instance for the default playback link as well.
+    playback_bases = api_bases + [base for base in playback_bases if base not in api_bases]
+    _INSTANCE_CACHE = (now + _INSTANCE_TTL, tuple(api_bases), tuple(playback_bases))
+    return _INSTANCE_CACHE[1], _INSTANCE_CACHE[2]
+
+
+def _instance_bases():
+    """Data API endpoints reported as enabled by the official Invidious directory."""
+    return _instance_lists()[0]
+
+
+def get_instance_bases():
+    """Public playback frontends, with official active instances listed first."""
+    return _instance_lists()[1]
+
+def _invidious_channel_item(item):
+    if not isinstance(item, dict):
+        return None
+    if item.get('type') not in (None, '', 'channel'):
+        return None
+    channel_id = item.get('authorId') or item.get('channelId') or ''
+    if not re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', str(channel_id)):
+        return None
+    subscribers = item.get('subCount') or item.get('subscribers') or ''
+    try:
+        subscribers_text = _compact_count(subscribers) + ' subscribers' if subscribers else ''
+    except Exception:
+        subscribers_text = str(subscribers)
+    author_url = str(item.get('authorUrl') or '')
+    return {
+        'id': str(channel_id),
+        'title': str(item.get('author') or item.get('title') or 'YouTube channel'),
+        'handle': author_url,
+        'subscribers': subscribers_text,
+        'description': str(item.get('description') or '')[:500],
+        'thumbnail': _invidious_thumbnail(item.get('authorThumbnails')),
+    }
+
+
+def _search_one_instance(instance, query):
+    url = instance + '/api/v1/search?' + urllib.parse.urlencode({
+        'q': query, 'type': 'channel', 'sort': 'relevance', 'page': 1
+    })
+    data = _request_json(url, timeout=5.5)
+    if isinstance(data, dict):
+        data = data.get('channels') or data.get('results') or data.get('items') or []
+    if not isinstance(data, list):
+        raise RuntimeError('Unexpected channel search response')
+    out, seen = [], set()
+    for item in data:
+        channel = _invidious_channel_item(item)
+        if channel and channel['id'] not in seen:
+            seen.add(channel['id'])
+            out.append(channel)
+            if len(out) >= 30:
+                break
+    return out
+
+
 def _invidious_channels(query):
+    bases = _instance_bases()
+    # First usable response wins. Running instances concurrently avoids a long wait
+    # when one or more community servers are currently rate-limited or offline.
     errors = []
-    for instance in INVIDIOUS_INSTANCES:
-        try:
-            url = instance + '/api/v1/search?' + urllib.parse.urlencode({
-                'q': query, 'type': 'channel', 'sort': 'relevance'
-            })
-            data = _request_json(url)
-            if not isinstance(data, list):
-                raise RuntimeError('Unexpected channel search response')
-            out, seen = [], set()
-            for item in data:
-                if not isinstance(item, dict):
-                    continue
-                channel_id = item.get('authorId') or item.get('channelId') or ''
-                if not re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', str(channel_id)) or channel_id in seen:
-                    continue
-                seen.add(channel_id)
-                author_url = str(item.get('authorUrl') or '')
-                handle = author_url if author_url.startswith('/') else ''
-                subscribers = item.get('subCount') or item.get('subscribers') or ''
-                subscribers_text = (_compact_count(subscribers) + ' subscribers') if subscribers else ''
-                out.append({
-                    'id': channel_id,
-                    'title': str(item.get('author') or item.get('title') or 'YouTube channel'),
-                    'handle': handle,
-                    'subscribers': subscribers_text,
-                    'description': str(item.get('description') or '')[:500],
-                    'thumbnail': _invidious_thumbnail(item.get('authorThumbnails')),
-                })
-                if len(out) >= 30:
-                    break
-            if out:
-                return out
-        except Exception as exc:
-            errors.append(str(exc))
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(bases)))) as pool:
+        futures = {pool.submit(_search_one_instance, base, query): base for base in bases}
+        for future in as_completed(futures):
+            try:
+                channels = future.result()
+                if channels:
+                    for pending in futures:
+                        if pending is not future:
+                            pending.cancel()
+                    return channels
+            except Exception as exc:
+                errors.append('{}: {}'.format(futures[future], str(exc)[:160]))
     return None
+
+
+def _youtube_api_json(endpoint, params):
+    if not YOUTUBE_API_KEY:
+        return None
+    query = dict(params)
+    query['key'] = YOUTUBE_API_KEY
+    url = 'https://www.googleapis.com/youtube/v3/' + endpoint + '?' + urllib.parse.urlencode(query)
+    data = _request_json(url, timeout=10)
+    if not isinstance(data, dict):
+        raise RuntimeError('Unexpected YouTube Data API response')
+    return data
+
+
+def _youtube_api_channels(query):
+    if not YOUTUBE_API_KEY:
+        return None
+    data = _youtube_api_json('search', {
+        'part': 'snippet', 'type': 'channel', 'maxResults': 25, 'q': query,
+    })
+    channels = []
+    for item in data.get('items', []):
+        if not isinstance(item, dict):
+            continue
+        snippet = item.get('snippet') or {}
+        channel_id = ((item.get('id') or {}).get('channelId') or '')
+        if not re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', channel_id):
+            continue
+        thumbs = snippet.get('thumbnails') or {}
+        thumbnail = ''
+        for quality in ('high', 'medium', 'default'):
+            thumb = thumbs.get(quality) or {}
+            if thumb.get('url'):
+                thumbnail = thumb['url']
+                break
+        channels.append({
+            'id': channel_id,
+            'title': str(snippet.get('title') or 'YouTube channel'),
+            'handle': '', 'subscribers': '',
+            'description': str(snippet.get('description') or '')[:500],
+            'thumbnail': thumbnail,
+        })
+    return channels
+
+
+def _published_date(value, fallback=''):
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
+        try:
+            timestamp = int(value)
+            if timestamp > 10_000_000_000:
+                timestamp //= 1000
+            return datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%d')
+        except (ValueError, OSError, OverflowError):
+            pass
+    if isinstance(value, str) and value:
+        return value[:10] if re.match(r'^\d{4}-\d{2}-\d{2}', value) else value
+    return fallback or 'Date unavailable'
+
+
+def _youtube_api_channel_videos(channel_id):
+    if not YOUTUBE_API_KEY:
+        return None
+    channel_data = _youtube_api_json('channels', {
+        'part': 'snippet,contentDetails', 'id': channel_id,
+    })
+    channel_items = channel_data.get('items') or []
+    if not channel_items:
+        return {'channel': 'YouTube channel', 'videos': []}
+    channel = channel_items[0]
+    snippet = channel.get('snippet') or {}
+    uploads = ((channel.get('contentDetails') or {}).get('relatedPlaylists') or {}).get('uploads')
+    if not uploads:
+        return {'channel': str(snippet.get('title') or 'YouTube channel'), 'videos': []}
+    playlist_data = _youtube_api_json('playlistItems', {
+        'part': 'snippet,contentDetails', 'playlistId': uploads, 'maxResults': 50,
+    })
+    playlist_items = playlist_data.get('items') or []
+    ids = []
+    raw_by_id = {}
+    for item in playlist_items:
+        video_id = ((item.get('contentDetails') or {}).get('videoId') or
+                    ((item.get('snippet') or {}).get('resourceId') or {}).get('videoId') or '')
+        if re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id) and video_id not in raw_by_id:
+            ids.append(video_id)
+            raw_by_id[video_id] = item.get('snippet') or {}
+    if not ids:
+        return {'channel': str(snippet.get('title') or 'YouTube channel'), 'videos': []}
+    stats_data = _youtube_api_json('videos', {
+        'part': 'snippet,statistics', 'id': ','.join(ids[:50]),
+    })
+    stats_by_id = {item.get('id'): item for item in (stats_data.get('items') or []) if isinstance(item, dict)}
+    videos = []
+    for video_id in ids:
+        api_video = stats_by_id.get(video_id, {})
+        video_snippet = api_video.get('snippet') or raw_by_id[video_id]
+        statistics = api_video.get('statistics') or {}
+        views = statistics.get('viewCount')
+        thumbs = video_snippet.get('thumbnails') or {}
+        thumb_url = ''
+        for quality in ('maxres', 'standard', 'high', 'medium', 'default'):
+            thumb = thumbs.get(quality) or {}
+            if thumb.get('url'):
+                thumb_url = thumb['url']
+                break
+        videos.append({
+            'id': video_id,
+            'title': str(video_snippet.get('title') or 'Untitled video'),
+            'views': _compact_count(views) + ' views' if views is not None else 'Views unavailable',
+            'date': _published_date(video_snippet.get('publishedAt')),
+            'thumbnail': thumb_url or 'https://i.ytimg.com/vi/{}/hqdefault.jpg'.format(video_id),
+            'url': 'https://www.youtube.com/watch?v=' + video_id,
+        })
+    return {'channel': str(snippet.get('title') or 'YouTube channel'), 'videos': videos}
+
+
+def _invidious_video_item(item):
+    if not isinstance(item, dict):
+        return None
+    video_id = str(item.get('videoId') or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+        return None
+    published = item.get('published')
+    date_text = _published_date(published, str(item.get('publishedText') or ''))
+    views = item.get('viewCount')
+    views_text = (_compact_count(views) + ' views') if views is not None else (str(item.get('viewCountText') or 'Views unavailable'))
+    thumbnail = _invidious_thumbnail(
+        item.get('videoThumbnails'),
+        'https://i.ytimg.com/vi/{}/hqdefault.jpg'.format(video_id),
+    )
+    return {
+        'id': video_id,
+        'title': str(item.get('title') or 'Untitled video'),
+        'views': views_text,
+        'date': date_text,
+        'thumbnail': thumbnail,
+        'url': 'https://www.youtube.com/watch?v=' + video_id,
+    }
+
+
+def _videos_one_instance(instance, channel_id):
+    videos, seen, channel_name = [], set(), 'YouTube channel'
+    continuation = ''
+    for page_num in range(1, 4):
+        params = {'sort_by': 'newest'}
+        if continuation:
+            params['continuation'] = continuation
+        else:
+            params['page'] = page_num
+        url = instance + '/api/v1/channels/' + urllib.parse.quote(channel_id, safe='') + '/videos?' + urllib.parse.urlencode(params)
+        data = _request_json(url, timeout=6)
+        if isinstance(data, dict):
+            entries = data.get('videos') or data.get('results') or []
+            continuation = str(data.get('continuation') or '')
+        elif isinstance(data, list):
+            entries = data
+            continuation = ''
+        else:
+            raise RuntimeError('Unexpected channel video response')
+        if not isinstance(entries, list) or not entries:
+            break
+        for item in entries:
+            video = _invidious_video_item(item)
+            if not video or video['id'] in seen:
+                continue
+            seen.add(video['id'])
+            if channel_name == 'YouTube channel' and isinstance(item, dict):
+                channel_name = str(item.get('author') or channel_name)
+            videos.append(video)
+            if len(videos) >= 60:
+                break
+        if len(videos) >= 60 or (not continuation and len(entries) < 30):
+            break
+        if not continuation and isinstance(data, dict):
+            break
+    if not videos:
+        raise RuntimeError('No video entries returned')
+    return {'channel': channel_name, 'videos': videos}
 
 
 def _invidious_channel_videos(channel_id):
-    for instance in INVIDIOUS_INSTANCES:
-        try:
-            videos, seen, channel_name = [], set(), 'YouTube channel'
-            continuation = ''
-            legacy_page = 1
-            for _ in range(3):
-                params = {'sort_by': 'newest'}
-                if continuation:
-                    params['continuation'] = continuation
-                else:
-                    params['page'] = legacy_page
-                url = instance + '/api/v1/channels/' + urllib.parse.quote(channel_id, safe='') + '/videos?' + urllib.parse.urlencode(params)
-                data = _request_json(url)
-                # Current Invidious versions return {videos, continuation}; older
-                # versions return a plain array and use the page= query parameter.
-                if isinstance(data, dict):
-                    entries = data.get('videos', [])
-                    continuation = str(data.get('continuation') or '')
-                    legacy_page += 1
-                elif isinstance(data, list):
-                    entries = data
-                    continuation = ''
-                    legacy_page += 1
-                else:
-                    raise RuntimeError('Unexpected channel video response')
-                if not isinstance(entries, list) or not entries:
-                    break
-                if channel_name == 'YouTube channel' and isinstance(entries[0], dict):
-                    channel_name = str(entries[0].get('author') or channel_name)
-                for item in entries:
-                    if not isinstance(item, dict):
-                        continue
-                    video_id = str(item.get('videoId') or '')
-                    if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id) or video_id in seen:
-                        continue
-                    seen.add(video_id)
-                    published = item.get('published')
-                    date_text = str(item.get('publishedText') or '')
-                    try:
-                        published_num = int(published)
-                        date_text = datetime.fromtimestamp(published_num, timezone.utc).strftime('%Y-%m-%d')
-                    except (TypeError, ValueError, OSError, OverflowError):
-                        date_text = date_text or 'Date unavailable'
-                    views = item.get('viewCount')
-                    views_text = _compact_count(views) + ' views' if views is not None else 'Views unavailable'
-                    thumbnail = _invidious_thumbnail(
-                        item.get('videoThumbnails'),
-                        'https://i.ytimg.com/vi/{}/hqdefault.jpg'.format(video_id),
-                    )
-                    videos.append({
-                        'id': video_id,
-                        'title': str(item.get('title') or 'Untitled video'),
-                        'views': views_text,
-                        'date': date_text,
-                        'thumbnail': thumbnail,
-                        'url': 'https://www.youtube.com/watch?v=' + video_id,
-                    })
-                    if len(videos) >= 60:
-                        break
-                if len(videos) >= 60 or not continuation:
-                    # If the legacy endpoint returned a full 30-item page, ask for page 2.
-                    if isinstance(data, list) and len(entries) >= 30:
-                        continue
-                    break
-            if videos:
-                return {'channel': channel_name, 'videos': videos}
-        except Exception:
-            continue
+    bases = _instance_bases()
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(bases)))) as pool:
+        futures = {pool.submit(_videos_one_instance, base, channel_id): base for base in bases}
+        for future in as_completed(futures):
+            try:
+                result = future.result()
+                if result and result.get('videos'):
+                    for pending in futures:
+                        if pending is not future:
+                            pending.cancel()
+                    return result
+            except Exception:
+                continue
     return None
-
 
 def _cached(key):
     item = _CACHE.get(key)
@@ -183,7 +400,7 @@ def _put_cache(key, value, ttl=_CACHE_TTL):
     return value
 
 
-def _request_text(url, timeout=16):
+def _request_text(url, timeout=8):
     req = urllib.request.Request(
         url,
         headers={
@@ -247,8 +464,8 @@ def _extract_json_assignment(source, name='ytInitialData'):
     raise RuntimeError('YouTube page data was incomplete.')
 
 
-def _data(url):
-    return _extract_json_assignment(_request_text(url))
+def _data(url, timeout=8):
+    return _extract_json_assignment(_request_text(url, timeout=timeout))
 
 
 def _walk_dicts(obj):
@@ -385,6 +602,195 @@ def _extract_channels(data):
     return out
 
 
+
+def _ydl_thumbnail(entry):
+    """Choose a useful thumbnail from a yt-dlp info entry."""
+    direct = entry.get('thumbnail')
+    if isinstance(direct, str) and direct.startswith(('https://', 'http://')):
+        return direct
+    thumbs = entry.get('thumbnails')
+    if isinstance(thumbs, list):
+        for thumb in reversed(thumbs):
+            if isinstance(thumb, dict):
+                url = thumb.get('url')
+                if isinstance(url, str) and url.startswith(('https://', 'http://')):
+                    return url
+    return ''
+
+def _yt_dlp_extract(url, playlist_end=30):
+    """Run yt-dlp for metadata only. Never downloads video/audio media."""
+    try:
+        from yt_dlp import YoutubeDL
+    except ImportError:
+        print('[YT] yt-dlp is not installed; run: pip install -r requirements.txt', flush=True)
+        return None
+
+    class _Logger:
+        def debug(self, message):
+            # Keep normal progress/debug chatter out of Render logs.
+            return None
+
+        def warning(self, message):
+            print('[YT] ' + str(message)[:300], flush=True)
+
+        def error(self, message):
+            print('[YT] ' + str(message)[:300], flush=True)
+
+    options = {
+        'quiet': True,
+        'no_warnings': False,
+        'logger': _Logger(),
+        'skip_download': True,
+        'ignoreerrors': True,
+        'extract_flat': True,
+        'playlistend': playlist_end,
+        'socket_timeout': 10,
+        'retries': 1,
+        'extractor_retries': 1,
+        'fragment_retries': 1,
+        'noplaylist': False,
+        'cachedir': False,
+        # Channel pages normally expose relative upload times. Ask yt-dlp to
+        # convert those to timestamps so the video list can show dates.
+        'extractor_args': {'youtube': {'approximate_date': ['true']}},
+    }
+    try:
+        with YoutubeDL(options) as ydl:
+            return ydl.extract_info(url, download=False)
+    except Exception as exc:
+        print('[YT] yt-dlp metadata lookup failed: {}: {}'.format(
+            type(exc).__name__, str(exc)[:240]), flush=True)
+        return None
+
+def _yt_dlp_channels(query):
+    """Use YouTube's channel-filtered search results via yt-dlp's maintained extractor."""
+    search_url = 'https://www.youtube.com/results?' + urllib.parse.urlencode({
+        'search_query': query,
+    }) + '&sp=EgIQAg%253D%253D'
+    info = _yt_dlp_extract(search_url, playlist_end=30)
+    if not isinstance(info, dict):
+        return None
+
+    entries = info.get('entries') or []
+    channels, seen = [], set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        channel_id = str(entry.get('channel_id') or entry.get('id') or '')
+        channel_url = str(entry.get('channel_url') or entry.get('url') or '')
+        if not re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', channel_id):
+            match = re.search(r'/channel/(UC[A-Za-z0-9_-]{20,30})', channel_url)
+            channel_id = match.group(1) if match else ''
+        if not channel_id or channel_id in seen:
+            continue
+        seen.add(channel_id)
+
+        title = (entry.get('channel') or entry.get('uploader') or
+                 entry.get('title') or 'YouTube channel')
+        handle = (entry.get('uploader_id') or entry.get('uploader_url') or
+                  entry.get('channel_url') or '')
+        followers = entry.get('channel_follower_count')
+        subscribers = (_compact_count(followers) + ' subscribers'
+                       if isinstance(followers, (int, float)) else '')
+        channels.append({
+            'id': channel_id,
+            'title': str(title),
+            'handle': str(handle),
+            'subscribers': subscribers,
+            'description': str(entry.get('description') or '')[:500],
+            'thumbnail': _ydl_thumbnail(entry),
+        })
+        if len(channels) >= 30:
+            break
+    return channels or None
+
+
+def _yt_dlp_channels_from_video_search(query):
+    """Fallback: group ordinary search results by channel when channel filters fail."""
+    info = _yt_dlp_extract('ytsearch40:' + query, playlist_end=40)
+    if not isinstance(info, dict):
+        return None
+
+    channels, seen = [], set()
+    for entry in info.get('entries') or []:
+        if not isinstance(entry, dict):
+            continue
+        channel_id = str(entry.get('channel_id') or '')
+        channel_url = str(entry.get('channel_url') or entry.get('uploader_url') or '')
+        if not re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', channel_id):
+            match = re.search(r'/channel/(UC[A-Za-z0-9_-]{20,30})', channel_url)
+            channel_id = match.group(1) if match else ''
+        if not channel_id or channel_id in seen:
+            continue
+        title = str(entry.get('channel') or entry.get('uploader') or '').strip()
+        if not title:
+            continue
+        seen.add(channel_id)
+        handle = str(entry.get('uploader_id') or entry.get('uploader_url') or channel_url)
+        subscribers = entry.get('channel_follower_count')
+        channels.append({
+            'id': channel_id,
+            'title': title,
+            'handle': handle,
+            'subscribers': (_compact_count(subscribers) + ' subscribers'
+                            if isinstance(subscribers, (int, float)) else ''),
+            'description': '',
+            # A video thumbnail is a deliberate fallback only when the search
+            # extractor did not expose a channel avatar.
+            'thumbnail': _ydl_thumbnail(entry),
+        })
+        if len(channels) >= 30:
+            break
+    return channels or None
+
+
+def _yt_dlp_channel_videos(channel_id):
+    """Extract public uploads and their dates/view counts from a channel's Videos tab."""
+    url = 'https://www.youtube.com/channel/{}/videos'.format(channel_id)
+    info = _yt_dlp_extract(url, playlist_end=60)
+    if not isinstance(info, dict):
+        return None
+
+    videos, seen = [], set()
+    for entry in (info.get('entries') or []):
+        if not isinstance(entry, dict):
+            continue
+        video_id = str(entry.get('id') or '')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id) or video_id in seen:
+            continue
+        seen.add(video_id)
+
+        upload_date = entry.get('upload_date') or entry.get('release_date') or ''
+        if isinstance(upload_date, str) and re.fullmatch(r'\d{8}', upload_date):
+            upload_date = '{}-{}-{}'.format(upload_date[:4], upload_date[4:6], upload_date[6:8])
+        elif entry.get('release_timestamp') or entry.get('timestamp'):
+            upload_date = entry.get('release_timestamp') or entry.get('timestamp')
+        date_text = _published_date(upload_date)
+
+        views = entry.get('view_count')
+        views_text = (_compact_count(views) + ' views'
+                      if isinstance(views, (int, float)) else 'Views unavailable')
+        thumb = _ydl_thumbnail(entry) or 'https://i.ytimg.com/vi/{}/hqdefault.jpg'.format(video_id)
+        video_url = (entry.get('webpage_url') or entry.get('original_url') or
+                     'https://www.youtube.com/watch?v=' + video_id)
+        videos.append({
+            'id': video_id,
+            'title': str(entry.get('title') or 'Untitled video'),
+            'views': views_text,
+            'date': date_text,
+            'thumbnail': thumb,
+            'url': str(video_url),
+        })
+        if len(videos) >= 60:
+            break
+
+    if not videos:
+        return None
+    return {
+        'channel': str(info.get('channel') or info.get('uploader') or info.get('title') or 'YouTube channel'),
+        'videos': videos,
+    }
+
 def search_channels(query):
     query = (query or '').strip()
     if not query:
@@ -394,8 +800,30 @@ def search_channels(query):
     if cached is not None:
         return cached
 
-    # Prefer the public Invidious JSON API; it returns channel-only results and avoids
-    # depending on YouTube's frequently changing search-result HTML.
+    # If an owner supplied their own YouTube Data API key, use Google's supported
+    # channel search first. Public Invidious frontends remain the zero-configuration path.
+    if YOUTUBE_API_KEY:
+        try:
+            channels = _youtube_api_channels(query)
+            if channels:
+                return _put_cache(cache_key, {'channels': channels}, 120)
+        except Exception as exc:
+            print('[YT] YouTube Data API channel search failed: {}: {}'.format(
+                type(exc).__name__, str(exc)[:200]), flush=True)
+
+    # Prefer the maintained YouTube extractor. Unlike public community instances,
+    # this uses YouTube's channel-filtered search/tab extractors directly.
+    channels = _yt_dlp_channels(query)
+    if channels:
+        return _put_cache(cache_key, {'channels': channels}, 120)
+
+    # YouTube sometimes ignores its channel-only search filter and returns video
+    # cards. Group those results by channel ID instead of incorrectly showing
+    # "no channels found".
+    channels = _yt_dlp_channels_from_video_search(query)
+    if channels:
+        return _put_cache(cache_key, {'channels': channels}, 120)
+
     channels = _invidious_channels(query)
     if channels:
         return _put_cache(cache_key, {'channels': channels}, 120)
@@ -415,12 +843,17 @@ def search_channels(query):
         except Exception as exc:
             last_error = exc
     if last_error:
-        raise RuntimeError('Channel search is temporarily unavailable. Try again in a moment. ({})'.format(last_error))
-    return _put_cache(cache_key, {'channels': []}, 35)
+        raise RuntimeError('YouTube channel search failed. Check the server logs for [YT] details, then retry. ({})'.format(str(last_error)[:180]))
+    try:
+        import yt_dlp  # noqa: F401
+        dependency_note = 'yt-dlp is installed, but all public search sources returned no channels.'
+    except ImportError:
+        dependency_note = 'yt-dlp is missing on the server. Run pip install -r requirements.txt and redeploy.'
+    raise RuntimeError('YouTube search sources are unavailable. ' + dependency_note)
 
 def _rss_videos(channel_id):
     url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + urllib.parse.quote(channel_id)
-    raw = _request_text(url, timeout=12)
+    raw = _request_text(url, timeout=8)
     root = ET.fromstring(raw)
     ns = {'atom': 'http://www.w3.org/2005/Atom', 'yt': 'http://www.youtube.com/xml/schemas/2015'}
     videos = []
@@ -482,6 +915,26 @@ def _extract_lockup_videos(data):
     return videos
 
 
+def _merge_video_metadata(primary, extra):
+    """Fill missing video dates/views from a secondary source without replacing good data."""
+    if not isinstance(primary, dict) or not isinstance(extra, dict):
+        return primary
+    extra_videos = {
+        item.get('id'): item for item in (extra.get('videos') or [])
+        if isinstance(item, dict) and item.get('id')
+    }
+    for video in primary.get('videos') or []:
+        supplement = extra_videos.get(video.get('id'))
+        if not supplement:
+            continue
+        for key, unavailable in (('date', 'Date unavailable'), ('views', 'Views unavailable')):
+            if video.get(key) in (None, '', unavailable) and supplement.get(key) not in (None, '', unavailable):
+                video[key] = supplement[key]
+        if (not video.get('thumbnail') or 'hqdefault.jpg' in video.get('thumbnail', '')) and supplement.get('thumbnail'):
+            video['thumbnail'] = supplement['thumbnail']
+    return primary
+
+
 def channel_videos(channel_id):
     if not re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', channel_id or ''):
         raise ValueError('Invalid channel ID')
@@ -490,8 +943,37 @@ def channel_videos(channel_id):
     if cached is not None:
         return cached
 
-    # Invidious exposes upload dates and view counts directly. Use one of its listed
-    # instances first, then fall back to YouTube's public HTML and channel RSS feed.
+    # Use Google's supported API when the operator configured a key. Otherwise try
+    # the public Invidious APIs, then YouTube HTML / RSS as compatibility fallbacks.
+    if YOUTUBE_API_KEY:
+        try:
+            result = _youtube_api_channel_videos(channel_id)
+            if result is not None:
+                return _put_cache(cache_key, result, 90)
+        except Exception as exc:
+            print('[YT] YouTube Data API channel videos failed: {}: {}'.format(
+                type(exc).__name__, str(exc)[:200]), flush=True)
+    result = _yt_dlp_channel_videos(channel_id)
+    if result and result.get('videos'):
+        # Flat channel results can occasionally omit one metadata field. Fill gaps
+        # from other public sources instead of returning an incomplete list early.
+        needs_views = any(v.get('views') in (None, '', 'Views unavailable') for v in result['videos'])
+        needs_dates = any(v.get('date') in (None, '', 'Date unavailable') for v in result['videos'])
+        if needs_views or needs_dates:
+            alternate = _invidious_channel_videos(channel_id)
+            if alternate:
+                _merge_video_metadata(result, alternate)
+        if any(v.get('date') in (None, '', 'Date unavailable') for v in result['videos']):
+            try:
+                rss_name, rss_videos = _rss_videos(channel_id)
+                if rss_name and result.get('channel') in ('', 'YouTube channel'):
+                    result['channel'] = rss_name
+                _merge_video_metadata(result, {'videos': rss_videos})
+            except Exception as exc:
+                print('[YT] RSS date fallback failed: {}: {}'.format(
+                    type(exc).__name__, str(exc)[:180]), flush=True)
+        return _put_cache(cache_key, result, 90)
+
     result = _invidious_channel_videos(channel_id)
     if result and result.get('videos'):
         return _put_cache(cache_key, result, 90)
@@ -499,7 +981,7 @@ def channel_videos(channel_id):
     videos, seen, name = [], set(), 'YouTube channel'
     page_error = None
     try:
-        data = _data('https://www.youtube.com/channel/' + channel_id + '/videos')
+        data = _data('https://www.youtube.com/channel/' + channel_id + '/videos', timeout=8)
         for metadata in _walk(data, 'channelMetadataRenderer'):
             if isinstance(metadata.get('title'), str):
                 name = metadata['title']
@@ -595,9 +1077,9 @@ function setViewerRoute(channelId){
  try{history.pushState({channel:channelId||''},'',location.pathname+location.search.split('&channel=')[0]+hash)}catch(e){}
  try{parent.postMessage({type:'sos-viewer-navigation',url:query},location.origin)}catch(e){}
 }
-async function request(path){const r=await fetch(path);const d=await r.json().catch(()=>({error:'Invalid response from server'}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
-$('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;lastQuery=q;setViewerRoute('');$('page-title').textContent='Поиск каналов YouTube';$('results').className='list';$('results').innerHTML='';$('count').textContent='';setStatus('ПОИСК КАНАЛОВ…');try{const d=await request(API+'youtube-search?q='+encodeURIComponent(q)+'&sid='+encodeURIComponent(SID));const channels=d.channels||[];$('count').textContent=channels.length+' CHANNELS';setStatus(channels.length?'Найдены каналы. Выберите канал для просмотра видео.':'Каналы не найдены. Попробуйте другое название.');$('results').innerHTML=channels.map(c=>`<div class="channel" role="button" tabindex="0" aria-label="Open ${esc(c.title)}" data-id="${esc(c.id)}"><img class="avatar" src="${esc(c.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="details"><div class="name">${esc(c.title)}</div><div class="meta"><span>${esc(c.handle||'YOUTUBE CHANNEL')}</span><span>${esc(c.subscribers||'')}</span></div><div class="description">${esc(c.description).slice(0,180)}</div></div><span class="arrow">›</span></div>`).join('')||'<div class="empty">Каналы не найдены.<br>Проверьте запрос и попробуйте ещё раз.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось получить результаты. Проверьте соединение и попробуйте снова.</div>'}});
-async function openChannel(id, options={}){if(options.remember!==false)setViewerRoute(id);setStatus('ЗАГРУЗКА СПИСКА ВИДЕО…');$('results').innerHTML='';$('count').textContent='';try{const d=await request(API+'youtube-channel?id='+encodeURIComponent(id)+'&sid='+encodeURIComponent(SID));const videos=d.videos||[];$('page-title').textContent=d.channel||'YouTube channel';$('count').textContent=videos.length+' VIDEOS';$('status').innerHTML='<button class="btn secondary" id="back-search" type="button">← НАЗАД К ПОИСКУ</button>';$('back-search').addEventListener('click',()=>{setViewerRoute('');$('query').value=lastQuery;$('search-form').requestSubmit()});$('results').className='list';$('results').innerHTML=videos.map(v=>`<div class="video" role="link" tabindex="0" data-url="${esc(v.url)}"><img class="thumb" src="${esc(v.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="video-info"><div class="video-title">${esc(v.title)}</div><div class="video-meta"><span>◷ ${esc(v.date)}</span><span>◉ ${esc(v.views)}</span></div><div class="video-open">▶ OPEN IN VIEWER</div></div></div>`).join('')||'<div class="empty">Для этого канала видео не найдены.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось загрузить видео канала.</div>'}}
+async function request(path){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),75000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store',credentials:'same-origin'});const d=await r.json().catch(()=>({error:'Invalid response from server'}));if(!r.ok)throw new Error(d.error||'Request failed ('+r.status+')');return d}catch(err){if(err&&err.name==='AbortError')throw new Error('YouTube is taking too long to respond. Check the server logs for [YT] errors, then retry.');throw err}finally{clearTimeout(timer)}}
+$('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;lastQuery=q;setViewerRoute('');$('page-title').textContent='Поиск каналов YouTube';$('results').className='list';$('results').innerHTML='';$('count').textContent='';setStatus('ПОИСК КАНАЛОВ…');try{const d=await request(API+'youtube-search?q='+encodeURIComponent(q)+'&sid='+encodeURIComponent(SID));const channels=d.channels||[];$('count').textContent=channels.length+' CHANNELS';setStatus(channels.length?'Найдены каналы. Выберите канал для просмотра видео.':'Каналы не найдены. Попробуйте другое название.');$('results').innerHTML=channels.map(c=>`<div class="channel" role="button" tabindex="0" aria-label="Open ${esc(c.title)}" data-id="${esc(c.id)}"><img class="avatar" src="${esc(c.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="details"><div class="name">${esc(c.title)}</div><div class="meta"><span>${esc(c.handle||'YOUTUBE CHANNEL')}</span><span>${esc(c.subscribers||'')}</span></div><div class="description">${esc(c.description).slice(0,180)}</div></div><span class="arrow">›</span></div>`).join('')||'<div class="empty">Каналы не найдены.<br>Проверьте запрос и попробуйте ещё раз.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось получить результаты.<br>'+esc(err.message)+'<br><button class="btn secondary" type="button" id="retry-search">ПОВТОРИТЬ</button></div>';const retry=$('retry-search');if(retry)retry.addEventListener('click',()=>$('search-form').requestSubmit())}});
+async function openChannel(id, options={}){if(options.remember!==false)setViewerRoute(id);setStatus('ЗАГРУЗКА СПИСКА ВИДЕО…');$('results').innerHTML='';$('count').textContent='';try{const d=await request(API+'youtube-channel?id='+encodeURIComponent(id)+'&sid='+encodeURIComponent(SID));const videos=d.videos||[];$('page-title').textContent=d.channel||'YouTube channel';$('count').textContent=videos.length+' VIDEOS';$('status').innerHTML='<button class="btn secondary" id="back-search" type="button">← НАЗАД К ПОИСКУ</button>';$('back-search').addEventListener('click',()=>{setViewerRoute('');$('query').value=lastQuery;$('search-form').requestSubmit()});$('results').className='list';$('results').innerHTML=videos.map(v=>`<div class="video" role="link" tabindex="0" data-url="${esc(v.url)}"><img class="thumb" src="${esc(v.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="video-info"><div class="video-title">${esc(v.title)}</div><div class="video-meta"><span>◷ ${esc(v.date)}</span><span>◉ ${esc(v.views)}</span></div><div class="video-open">▶ OPEN IN VIEWER</div></div></div>`).join('')||'<div class="empty">Для этого канала видео не найдены.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось загрузить видео канала.<br>'+esc(err.message)+'<br><button class="btn secondary" type="button" id="retry-channel">ПОВТОРИТЬ</button></div>';const retry=$('retry-channel');if(retry)retry.addEventListener('click',()=>openChannel(id,{remember:false}))}}
 function activate(el){if(el.classList.contains('channel'))openChannel(el.dataset.id);else if(el.classList.contains('video'))location.href='/__sos/api/proxy?sid='+encodeURIComponent(SID)+'&entry=1&url='+encodeURIComponent(el.dataset.url)}
 $('results').addEventListener('click',e=>{const el=e.target.closest('.channel,.video');if(el)activate(el)});$('results').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const el=e.target.closest('.channel,.video');if(el){e.preventDefault();activate(el)}}});
 if(INITIAL_CHANNEL)openChannel(INITIAL_CHANNEL,{remember:false});
