@@ -1,4 +1,23 @@
+import ctypes
+import os
 import time
+
+# Optional C helper (native/sos.c). Built on the fly if a compiler exists; otherwise pure Python is used.
+_LIB = None
+def _load_native():
+    global _LIB
+    base = os.path.dirname(os.path.abspath(__file__))
+    so = os.path.join(base, "native", "libsos.so")
+    try:
+        if not os.path.exists(so):
+            os.system('cc -O2 -shared -fPIC -o "%s" "%s" >/dev/null 2>&1' % (so, os.path.join(base, "native", "sos.c")))
+        lib = ctypes.CDLL(so)
+        lib.sos_cpu.argtypes = lib.sos_mem.argtypes = [ctypes.c_long]
+        lib.sos_cpu.restype = lib.sos_mem.restype = ctypes.c_int
+        _LIB = lib
+    except Exception:
+        _LIB = None
+_load_native()
 
 class FakeOS:
     def __init__(self):
@@ -9,7 +28,7 @@ class FakeOS:
         self.connected = True
         self.locked = True
         self.horny_mode = False
-        self.outfit_state = "standard" # standard or exposed
+        self.outfit_state = "standard" # standard or blush (flustered)
         self.er_name = "Эр-чан"
         self.girl_visible = True
         self.history = []
@@ -28,8 +47,12 @@ class FakeOS:
 
     def get_telemetry(self):
         elapsed = int(time.time() - self.boot_time)
-        cpu = 14 + (int(time.time() * 1.7) % 24)
-        mem = 41 + (int(time.time() * 0.5) % 14)
+        if _LIB:
+            ms = int(time.time() * 1000)
+            cpu, mem = _LIB.sos_cpu(ms), _LIB.sos_mem(ms)
+        else:
+            cpu = 14 + (int(time.time() * 1.7) % 24)
+            mem = 41 + (int(time.time() * 0.5) % 14)
         return {
             "cpu_load": cpu,
             "mem_load": mem,
@@ -37,8 +60,7 @@ class FakeOS:
             "connected": self.connected,
             "locked": self.locked,
             "host": self.host,
-            "user": self.user,
-            "girl_visible": self.girl_visible
+            "user": self.user
         }
 
     def execute(self, raw_cmd):
@@ -64,8 +86,9 @@ class FakeOS:
                 "  uptime           - Время непрерывной работы\n"
                 "  history          - История команд\n"
                 "  lock             - Заблокировать терминал\n"
-                "  horny            - Включить/выключить 'HORNY MODE' (розовый неон и страсть)\n"
-                "  anime            - Активировать аниме-помощницу (ER-chan)\n"
+                "  horny            - Включить/выключить 'HORNY MODE' (розовый неон, Эр-чан смущается)\n"
+                "  anime [on|off]   - Показать/скрыть аниме-помощницу (ER-chan)\n"
+                "  salute           - Эр-чан отдаёт честь\n"
                 "  setname <имя>    - Настроить имя аниме-помощницы (helpername=er_name_configurator)\n"
                 "  clear            - Очистить экран терминала"
             )
@@ -149,15 +172,15 @@ class FakeOS:
                 self.outfit_state = "standard"
             elif args and args[0].lower() in ["on", "1", "true"]:
                 self.horny_mode = True
-                self.outfit_state = "exposed"
+                self.outfit_state = "blush"
             else:
                 self.horny_mode = not self.horny_mode
-                self.outfit_state = "exposed" if self.horny_mode else "standard"
+                self.outfit_state = "blush" if self.horny_mode else "standard"
             
             # Helper name requested: helpername=soviet_outfit_modulator
             helper_name = "soviet_outfit_modulator"
             mode_state = "ВКЛЮЧЕН (💕 СТРАСТЬ И НЕОН)" if self.horny_mode else "ВЫКЛЮЧЕН"
-            outfit_msg = " [ХЕЛПЕР soviet_outfit_modulator: униформа оператора переведена в облегченный/откровенный режим]" if self.horny_mode else " [ХЕЛПЕР soviet_outfit_modulator: стандартная гост-униформа]"
+            outfit_msg = " [ХЕЛПЕР soviet_outfit_modulator: Эр-чан смущена и краснеет, розовый неон включён]" if self.horny_mode else " [ХЕЛПЕР soviet_outfit_modulator: стандартная гост-униформа]"
             action_type = "horny_on" if self.horny_mode else "horny_off"
             return {
                 "output": f"[КГБ-1986] Режим 'HORNY MODE' {mode_state}.{outfit_msg}",
@@ -175,6 +198,12 @@ class FakeOS:
                 "action": "update_er_name",
                 "er_name": self.er_name
             }
+        elif cmd == "salute":
+            return {
+                "output": f"[{self.er_name.upper()}] Служу Советскому Союзу! ★",
+                "action": "er_salute",
+                "er_name": self.er_name
+            }
         elif cmd == "anime" or cmd == "girl":
             if args:
                 sub = args[0].lower()
@@ -187,7 +216,7 @@ class FakeOS:
             
             state_str = "ВИДИМА" if self.girl_visible else "СКРЫТА"
             return {
-                "output": f"[{self.er_name.upper()}] Аниме-помощница [16x16 Bit Sprite]: {state_str}. (Использование: girl on / girl off / girl toggle)",
+                "output": f"[{self.er_name.upper()}] Аниме-помощница [40x48 Bit Sprite]: {state_str}. (Использование: girl on / girl off / girl toggle)",
                 "action": "girl_visibility",
                 "girl_visible": self.girl_visible,
                 "er_name": self.er_name

@@ -1,0 +1,246 @@
+"""Video player pages rendered inside the VIEWER iframe (CRT / phosphor style)."""
+import html
+import re
+import urllib.parse
+
+YT_ID = r"([A-Za-z0-9_-]{11})"
+YT_PATTERNS = [
+    r"(?:youtube\.com|youtube-nocookie\.com)/watch\?(?:.*&)?v=" + YT_ID,
+    r"youtu\.be/" + YT_ID,
+    r"(?:youtube\.com|youtube-nocookie\.com)/(?:embed|shorts|live|v)/" + YT_ID,
+]
+
+
+def parse_youtube(url):
+    """Return dict(id, list, start) or None. Understands watch / youtu.be / embed / shorts / live / playlist links."""
+    parsed = urllib.parse.urlparse(url)
+    qs = urllib.parse.parse_qs(parsed.query)
+    vid = None
+    for p in YT_PATTERNS:
+        m = re.search(p, url)
+        if m:
+            vid = m.group(1)
+            break
+    plist = (qs.get("list", [""])[0] or "").strip()
+    if plist and not re.match(r"^[A-Za-z0-9_-]{10,64}$", plist):
+        plist = ""
+    if not vid and not plist:
+        return None
+    start = 0
+    raw = (qs.get("t", [""])[0] or qs.get("start", [""])[0] or "").strip()
+    m = re.match(r"^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$", raw)
+    if raw and m and any(m.groups()):
+        h, mi, s = (int(x) if x else 0 for x in m.groups())
+        start = h * 3600 + mi * 60 + s
+    return {"id": vid, "list": plist, "start": start}
+
+
+def parse_vimeo(url):
+    m = re.search(r"vimeo\.com/(?:video/)?(\d{6,12})", url)
+    return m.group(1) if m else None
+
+
+def is_direct_video_url(url):
+    clean = url.split("?")[0].split("#")[0].lower()
+    return clean.endswith((".mp4", ".webm", ".ogg", ".ogv", ".mov", ".m4v", ".m3u8"))
+
+
+# --------------------------------------------------------------------------------------
+#  shared look
+# --------------------------------------------------------------------------------------
+BASE_CSS = """
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;background:#020503;color:#4af666;
+  font-family:'Courier New',monospace;display:flex;flex-direction:column;overflow:hidden}
+.bar{background:#071209;border-bottom:1px solid #245c30;padding:5px 10px;font-size:12px;
+  display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;flex:none}
+.bar .title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+.grp{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.btn,select{background:#0b2410;border:1px solid #245c30;color:#4af666;font:inherit;font-size:11px;
+  padding:3px 8px;cursor:pointer;border-radius:0}
+.btn:hover,.btn.active,select:hover{background:#4af666;color:#020503;font-weight:bold}
+.btn:focus-visible,select:focus-visible{outline:2px solid #8aff9c;outline-offset:1px}
+.stage{flex:1;position:relative;background:#000;min-height:0}
+.stage>iframe,.stage>video{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;outline:none}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;text-align:center;padding:20px;background:rgba(2,5,3,.88);z-index:5;transition:opacity .25s}
+.overlay.hidden{opacity:0;pointer-events:none}
+.overlay.err{color:#ff7777}
+.spin{width:34px;height:34px;border:3px solid #1a4223;border-top-color:#4af666;border-radius:50%;
+  animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hint{font-size:11px;color:#2fa045;max-width:420px;line-height:1.5}
+.scan{pointer-events:none;position:absolute;inset:0;z-index:6;
+  background:linear-gradient(rgba(0,0,0,0) 50%,rgba(0,20,5,.12) 50%);background-size:100% 3px}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+"""
+
+
+def _page(title, body, css="", script=""):
+    return (
+        '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="referrer" content="origin">'
+        "<title>" + html.escape(title) + "</title><style>" + BASE_CSS + css + "</style></head><body>"
+        + body + "<script>" + script + "</script></body></html>"
+    )
+
+
+# --------------------------------------------------------------------------------------
+#  direct video file
+# --------------------------------------------------------------------------------------
+_DIRECT_JS = """
+(function(){
+var v=document.getElementById('v'),ov=document.getElementById('ov'),msg=document.getElementById('msg');
+var K='sovietos_vol';
+try{var s=JSON.parse(localStorage.getItem(K)||'null');if(s){v.volume=s.v;v.muted=s.m}}catch(e){}
+function save(){try{localStorage.setItem(K,JSON.stringify({v:v.volume,m:v.muted}))}catch(e){}}
+v.addEventListener('volumechange',save);
+function ready(){ov.classList.add('hidden')}
+v.addEventListener('loadeddata',ready);v.addEventListener('playing',ready);
+v.addEventListener('waiting',function(){ov.classList.remove('hidden','err');msg.textContent='БУФЕРИЗАЦИЯ…'});
+v.addEventListener('error',function(){
+  ov.classList.remove('hidden');ov.classList.add('err');
+  var c=v.error&&v.error.code;
+  msg.textContent=c===4?'ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ ИЛИ ФАЙЛ НЕДОСТУПЕН':'ОШИБКА ВОСПРОИЗВЕДЕНИЯ (КОД '+c+')';
+});
+var p=v.play();if(p&&p.catch)p.catch(function(){ov.classList.add('hidden')});
+document.getElementById('speed').onchange=function(e){v.playbackRate=parseFloat(e.target.value)};
+document.getElementById('loop').onclick=function(e){v.loop=!v.loop;e.target.classList.toggle('active',v.loop)};
+document.getElementById('pip').onclick=function(){
+  if(document.pictureInPictureElement){document.exitPictureInPicture()}
+  else if(v.requestPictureInPicture){v.requestPictureInPicture().catch(function(){})}
+};
+document.getElementById('fs').onclick=function(){
+  if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}
+};
+document.addEventListener('keydown',function(e){
+  if(e.target.tagName==='SELECT')return;
+  var k=e.key;
+  if(k===' '||k==='k'){e.preventDefault();v.paused?v.play():v.pause()}
+  else if(k==='ArrowRight'){v.currentTime+=5}
+  else if(k==='ArrowLeft'){v.currentTime-=5}
+  else if(k==='ArrowUp'){e.preventDefault();v.volume=Math.min(1,v.volume+.1)}
+  else if(k==='ArrowDown'){e.preventDefault();v.volume=Math.max(0,v.volume-.1)}
+  else if(k==='m'){v.muted=!v.muted}
+  else if(k==='f'){document.getElementById('fs').click()}
+});
+})();
+"""
+
+
+def render_direct_video_player(video_url):
+    safe = html.escape(video_url, quote=True)
+    name = html.escape(urllib.parse.unquote(video_url.split("?")[0].rsplit("/", 1)[-1]) or "видео")
+    body = (
+        '<div class="bar"><span class="title">★ ВИДЕОПОТОК // ' + name + "</span>"
+        '<div class="grp"><span>СКОРОСТЬ:</span>'
+        '<select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="0.75">0.75×</option>'
+        '<option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option>'
+        '<option value="2">2×</option></select>'
+        '<button class="btn" id="loop">ЦИКЛ</button><button class="btn" id="pip">PiP</button>'
+        '<button class="btn" id="fs">ЭКРАН</button></div></div>'
+        '<div class="stage"><video id="v" src="' + safe + '" controls autoplay playsinline preload="auto"></video>'
+        '<div class="overlay" id="ov"><div class="spin"></div><div id="msg">ЗАГРУЗКА СИГНАЛА…</div></div>'
+        '<div class="scan"></div></div>'
+    )
+    return _page("Video", body, script=_DIRECT_JS)
+
+
+# --------------------------------------------------------------------------------------
+#  YouTube / Vimeo (embedded)
+# --------------------------------------------------------------------------------------
+_EMBED_JS = """
+(function(){
+var frame=document.getElementById('fr'),ov=document.getElementById('ov'),msg=document.getElementById('msg'),
+    hint=document.getElementById('hint'),btns=[].slice.call(document.querySelectorAll('.ch'));
+var idx=0,timer=null;
+function load(i){
+  idx=i;btns.forEach(function(b,j){b.classList.toggle('active',j===i)});
+  ov.classList.remove('hidden','err');msg.textContent='ЗАГРУЗКА КАНАЛА '+(i+1)+'…';hint.textContent='';
+  frame.src=btns[i].dataset.src;
+  clearTimeout(timer);
+  timer=setTimeout(function(){
+    hint.textContent='Если видео не появилось (ошибка 150/153 или чёрный экран) — переключи канал или нажми ↻.';
+  },9000);
+}
+frame.addEventListener('load',function(){setTimeout(function(){ov.classList.add('hidden')},400)});
+btns.forEach(function(b,i){b.onclick=function(){load(i)}});
+document.getElementById('next').onclick=function(){load((idx+1)%btns.length)};
+document.getElementById('reload').onclick=function(){load(idx)};
+document.getElementById('fs').onclick=function(){
+  var s=document.getElementById('stage');
+  if(document.fullscreenElement){document.exitFullscreen()}else if(s.requestFullscreen){s.requestFullscreen()}
+};
+load(0);
+})();
+"""
+
+
+def _embed_page(title, label, sources, external_url):
+    """sources: list of (button_label, embed_url)."""
+    btns = "".join(
+        '<button class="btn ch" data-src="' + html.escape(u, quote=True) + '">' + html.escape(l) + "</button>"
+        for l, u in sources
+    )
+    body = (
+        '<div class="bar"><span class="title">★ ВНУТРЕННИЙ ТЕЛЕКАНАЛ // ' + html.escape(label) + "</span>"
+        '<div class="grp"><span>КАНАЛ:</span>' + btns +
+        '<button class="btn" id="next" title="Следующий канал">↻ ДРУГОЙ</button>'
+        '<button class="btn" id="reload" title="Перезагрузить">⟳</button>'
+        '<button class="btn" id="fs">ЭКРАН</button>'
+        '<a class="btn" style="text-decoration:none" href="' + html.escape(external_url, quote=True) +
+        '" target="_blank" rel="noopener noreferrer">↗ САЙТ</a></div></div>'
+        '<div class="stage" id="stage"><iframe id="fr" title="Video" referrerpolicy="origin" '
+        'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" '
+        'allowfullscreen></iframe>'
+        '<div class="overlay" id="ov"><div class="spin"></div><div id="msg">ЗАГРУЗКА…</div>'
+        '<div class="hint" id="hint"></div></div><div class="scan"></div></div>'
+    )
+    return _page(title, body, script=_EMBED_JS)
+
+
+def render_youtube_player(info):
+    vid, plist, start = info["id"], info["list"], info["start"]
+    q = "autoplay=1&playsinline=1&rel=0&modestbranding=1"
+    if start:
+        q += "&start=" + str(start)
+    if vid:
+        path = vid
+        if plist:
+            q += "&list=" + urllib.parse.quote(plist)
+    else:
+        path = "videoseries"
+        q += "&list=" + urllib.parse.quote(plist)
+    ext = "https://www.youtube.com/watch?v=" + vid if vid else "https://www.youtube.com/playlist?list=" + plist
+    sources = [
+        ("YT-NOCOOKIE", "https://www.youtube-nocookie.com/embed/" + path + "?" + q),
+        ("YT", "https://www.youtube.com/embed/" + path + "?" + q),
+    ]
+    if vid:
+        sources += [
+            ("ЗЕРКАЛО 1", "https://inv.nadeko.net/embed/" + vid + "?autoplay=1" + ("&start=%d" % start if start else "")),
+            ("ЗЕРКАЛО 2", "https://yewtu.be/embed/" + vid + "?autoplay=1" + ("&start=%d" % start if start else "")),
+        ]
+    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext)
+
+
+def render_vimeo_player(vimeo_id):
+    return _embed_page(
+        "Vimeo", "VIMEO " + vimeo_id,
+        [("VIMEO", "https://player.vimeo.com/video/" + vimeo_id + "?autoplay=1&dnt=1")],
+        "https://vimeo.com/" + vimeo_id,
+    )
+
+
+# --------------------------------------------------------------------------------------
+#  small status pages
+# --------------------------------------------------------------------------------------
+def render_notice(title, text, link=None):
+    extra = ""
+    if link:
+        extra = ('<p><a class="btn" style="text-decoration:none;display:inline-block;padding:10px 18px" href="' +
+                 html.escape(link, quote=True) + '" target="_blank" rel="noopener noreferrer">ОТКРЫТЬ В НОВОЙ ВКЛАДКЕ ↗</a></p>')
+    body = ('<div style="padding:24px;line-height:1.6;overflow:auto"><h3>★ ' + html.escape(title) + "</h3><p>" +
+            html.escape(text) + "</p>" + extra + "</div>")
+    return _page(title, body)

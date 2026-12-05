@@ -1,4 +1,138 @@
 document.addEventListener("DOMContentLoaded", () => {
+  // ---- per-visitor session (no cookies, works inside Replit's preview iframe) ----
+  let SID;
+  try { SID = sessionStorage.getItem("sovietos_sid"); } catch (e) { SID = null; }
+  if (!SID) {
+    SID = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    try { sessionStorage.setItem("sovietos_sid", SID); } catch (e) { /* memory only */ }
+  }
+  function api(path, opts = {}) {
+    opts.headers = Object.assign({ "X-Session": SID }, opts.headers || {});
+    return fetch(path, opts);
+  }
+
+  // =====================================================================
+  //  ER-CHAN controller: blink, talk, salute, hop between perches, hearts
+  // =====================================================================
+  const er = (() => {
+    const dock = document.getElementById("er-assistant");
+    const body = document.getElementById("er-body");
+    const speech = document.getElementById("er-speech");
+    const fx = document.getElementById("er-fx");
+    const noop = { say() {}, salute() {}, setBlush() {}, setVisible() {} };
+    if (!dock || !body) return noop;
+
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const phrases = [
+      "Смотрю сюда! (^◡^)", "Классный код! ☆", "Ура, товарищ! ♡",
+      "Всё работает! ♫", "Мяу~ (◕ω◕)", "Партия гордится тобой! ★", "Чай? Чай! ☕"
+    ];
+    let frame = 0, talking = false, speakTimer = null, talkTimer = null, hearts = null, perchIdx = 0;
+
+    const setFrame = (f) => { frame = f; body.style.setProperty("--f", f); };
+    const size = () => ({ w: dock.offsetWidth, h: dock.offsetHeight });
+
+    // ---- perches (safe spots along the screen edges) ----
+    function perches() {
+      const { w, h } = size();
+      const W = window.innerWidth, H = window.innerHeight, m = 12;
+      return [
+        { x: W - w - m, y: H - h - m, side: "left" },            // bottom-right (home)
+        { x: Math.round(W / 2 - w / 2), y: H - h - m, side: "left" }, // bottom-centre
+        { x: W - w - m, y: 64, side: "left" },                    // right, under the top bar
+        { x: m, y: H - h - m, side: "right" },                    // bottom-left
+      ];
+    }
+    function goTo(i, instant) {
+      const p = perches()[i % 4];
+      perchIdx = i % 4;
+      dock.classList.toggle("bubble-right", p.side === "right");
+      if (instant || reduced) {
+        dock.style.transition = "none";
+        dock.style.left = p.x + "px"; dock.style.top = p.y + "px";
+        void dock.offsetWidth; dock.style.transition = "";
+        return;
+      }
+      dock.classList.add("moving");
+      dock.style.left = p.x + "px"; dock.style.top = p.y + "px";
+      setTimeout(() => dock.classList.remove("moving"), 950);
+    }
+
+    // ---- speech + mouth animation ----
+    function say(msg, ms = 2600) {
+      if (!msg) return;
+      speech.textContent = msg;
+      dock.classList.add("speaking");
+      clearTimeout(speakTimer); clearInterval(talkTimer);
+      talking = true;
+      let t = 0;
+      talkTimer = setInterval(() => { setFrame(t++ % 2 ? 0 : 2); }, 140);
+      speakTimer = setTimeout(() => {
+        dock.classList.remove("speaking");
+        clearInterval(talkTimer); talking = false; setFrame(0);
+      }, ms);
+    }
+
+    // ---- salute ----
+    function salute(msg) {
+      dock.classList.remove("saluting"); void dock.offsetWidth;
+      dock.classList.add("saluting");
+      setTimeout(() => dock.classList.remove("saluting"), 1450);
+      burst("★", "star", 4);
+      say(msg || "Служу Советскому Союзу! ★", 2800);
+    }
+
+    // ---- hearts / stars ----
+    function burst(ch, cls, n) {
+      if (reduced) return;
+      for (let i = 0; i < n; i++) {
+        const s = document.createElement("span");
+        s.textContent = ch; if (cls) s.className = cls;
+        s.style.left = (20 + Math.random() * 60) + "%";
+        s.style.animationDelay = (i * 0.15) + "s";
+        fx.appendChild(s);
+        setTimeout(() => s.remove(), 2200 + i * 150);
+      }
+    }
+    function setBlush(on) {
+      dock.classList.toggle("blush", on);
+      clearInterval(hearts);
+      if (on) { burst("♥", "", 3); hearts = setInterval(() => burst("♥", "", 1), 1600); }
+    }
+    function setVisible(v) { dock.style.display = v ? "" : "none"; }
+
+    // ---- blinking ----
+    (function blinkLoop() {
+      setTimeout(() => {
+        if (!talking) { setFrame(1); setTimeout(() => { if (!talking) setFrame(0); }, 140); }
+        blinkLoop();
+      }, 2200 + Math.random() * 3200);
+    })();
+
+    // ---- fade when the mouse is over her (she never blocks clicks anyway) ----
+    window.addEventListener("mousemove", (e) => {
+      const r = dock.getBoundingClientRect();
+      const over = e.clientX > r.left - 10 && e.clientX < r.right + 10 && e.clientY > r.top - 10 && e.clientY < r.bottom + 10;
+      dock.classList.toggle("ghost", over);
+    });
+    window.addEventListener("resize", () => goTo(perchIdx, true));
+
+    // ---- idle: hop to another perch and chat ----
+    setInterval(() => {
+      if (dock.style.display === "none" || document.hidden) return;
+      if (Math.random() > 0.55) {
+        goTo(perchIdx + 1 + Math.floor(Math.random() * 3));
+        setTimeout(() => say(phrases[Math.floor(Math.random() * phrases.length)]), 1000);
+      }
+    }, 12000);
+
+    goTo(0, true);
+    setTimeout(() => say("Привет! Я " + (window.erAssistantName || "Эр-чан") + "! (^◡^)", 3000), 700);
+
+    return { say, salute, setBlush, setVisible };
+  })();
+
   const lockScreen = document.getElementById("lock-screen");
   const unlockForm = document.getElementById("unlock-form");
   const passwordInput = document.getElementById("password-input");
@@ -16,7 +150,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const urlInput = document.getElementById("url-input");
   const webViewer = document.getElementById("web-viewer");
   const viewerPlaceholder = document.getElementById("viewer-placeholder");
-  const viewerStatus = document.getElementById("viewer-status");
 
   const connDot = document.getElementById("conn-dot");
   const connText = document.getElementById("conn-text");
@@ -64,39 +197,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (typeof data.horny_mode === "boolean") {
       const outfitBadge = document.getElementById("operator-outfit-badge");
-      const spriteImg = document.getElementById("er-sprite-img");
-      if (data.horny_mode) {
-        document.body.classList.add("horny-mode");
-        if (outfitBadge) {
-          outfitBadge.textContent = "УНИФОРМА: СОДЕРЖАНИЕ СНИЖЕНО (EXPOSED 💕)";
-        }
-        if (spriteImg) {
-          spriteImg.src = "static/er_exposed.png";
-        }
-      } else {
-        document.body.classList.remove("horny-mode");
-        if (outfitBadge) {
-          outfitBadge.textContent = "УНИФОРМА: ГОСТ-ОРДЕР";
-        }
-        if (spriteImg) {
-          spriteImg.src = "static/er_standard.png";
-        }
+      const wasHorny = document.body.classList.contains("horny-mode");
+      document.body.classList.toggle("horny-mode", data.horny_mode);
+      if (outfitBadge) {
+        outfitBadge.textContent = data.horny_mode
+          ? "УНИФОРМА: СМУЩЕНИЕ 💕 (BLUSH)"
+          : "УНИФОРМА: ГОСТ-ОРДЕР";
       }
+      if (data.horny_mode !== wasHorny) er.setBlush(data.horny_mode);
     }
     if (typeof data.er_name === "string") {
       window.erAssistantName = data.er_name;
     }
     if (typeof data.girl_visible === "boolean") {
-      const erEl = document.getElementById("er-assistant");
-      if (erEl) {
-        erEl.style.display = data.girl_visible ? "flex" : "none";
-      }
+      er.setVisible(data.girl_visible);
     }
   }
 
   async function pollState() {
     try {
-      const res = await fetch("api/state");
+      const res = await api("/__sos/api/state");
       if (res.ok) {
         const data = await res.json();
         updateTelemetry(data);
@@ -107,94 +227,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function prepareViewerUrl(targetUrl) {
-    if (!targetUrl) return;
-    const input = targetUrl.trim();
-    const rawId = /^[a-zA-Z0-9_-]{11}$/.test(input) ? input : null;
-    let url;
-    try {
-      url = new URL(rawId ? `https://youtu.be/${rawId}` : (/^https?:\/\//i.test(input) ? input : `https://${input}`));
-    } catch {
-      throw new Error("Введите корректную ссылку.");
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("Поддерживаются только ссылки HTTP и HTTPS.");
-    }
-    if (url.origin === window.location.origin) {
-      throw new Error("Нельзя открыть само приложение во встроенном просмотре.");
-    }
-
-    const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    const isYouTube = host === "youtube.com" || host.endsWith(".youtube.com") ||
-      host === "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com");
-    const videoId = rawId ||
-      (host === "youtu.be" ? url.pathname.split("/").filter(Boolean)[0] : null) ||
-      (isYouTube ? url.searchParams.get("v") : null) ||
-      (isYouTube ? url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] : null);
-    const playlistId = isYouTube ? url.searchParams.get("list") : null;
-
-    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-      const embedUrl = new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
-      embedUrl.searchParams.set("playsinline", "1");
-      embedUrl.searchParams.set("rel", "0");
-      if (playlistId) {
-        embedUrl.searchParams.set("list", playlistId);
-      }
-
-      const timestamp = url.searchParams.get("start") || url.searchParams.get("t");
-      if (timestamp) {
-        let seconds = /^\d+$/.test(timestamp) ? Number(timestamp) : null;
-        const parts = timestamp.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
-        if (seconds === null && parts && timestamp) {
-          seconds = Number(parts[1] || 0) * 3600 +
-            Number(parts[2] || 0) * 60 +
-            Number(parts[3] || 0);
-        }
-        if (Number.isSafeInteger(seconds) && seconds > 0) {
-          embedUrl.searchParams.set("start", String(seconds));
-        }
-      }
-      return embedUrl;
-    }
-
-    if (isYouTube && playlistId) {
-      const playlistUrl = new URL("https://www.youtube-nocookie.com/embed/videoseries");
-      playlistUrl.searchParams.set("list", playlistId);
-      return playlistUrl;
-    }
-
-    if (host === "youtu.be") {
-      throw new Error("Для youtu.be вставьте корректную ссылку на видео.");
-    }
-    return url;
-  }
-
+  let currentViewerUrl = "";
   function openInViewer(targetUrl) {
     if (!targetUrl) return;
-    let url;
-    try {
-      url = prepareViewerUrl(targetUrl);
-    } catch (error) {
-      viewerStatus.textContent = error.message;
-      return;
+    let cleanUrl = targetUrl.trim();
+    // Allow pasting a raw 11-character YouTube video ID directly
+    if (/^[a-zA-Z0-9_-]{11}$/.test(cleanUrl)) {
+      cleanUrl = "https://www.youtube.com/watch?v=" + cleanUrl;
+    } else if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+      cleanUrl = "https://" + cleanUrl;
     }
-    if (!url) return;
-    urlInput.value = targetUrl.trim();
+    urlInput.value = cleanUrl;
     viewerPlaceholder.classList.add("hidden");
-    webViewer.src = url.href;
-    const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    const isNealFun = host === "neal.fun" || host.endsWith(".neal.fun");
-    const isYouTubeEmbed = host.includes("youtube") && /^\/embed\//.test(url.pathname);
-
-    if (isNealFun) {
-      viewerStatus.textContent = "Попытка открыть Neal.fun выполняется внутри этого окна. При проверках сайт вернул HTTP 403 и блокировал встраивание; браузер не может обойти этот запрет. Внешние вкладки отключены.";
-    } else if (isYouTubeEmbed) {
-      viewerStatus.textContent = "YouTube открыт во встроенном плеере. Нажмите кнопку воспроизведения; видео начинает работу по нажатию.";
-    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
-      viewerStatus.textContent = "YouTube загружается внутри этого окна. Если сайт запретит встраивание, его главная страница может остаться пустой; браузер не сможет обойти это ограничение.";
-    } else {
-      viewerStatus.textContent = `Встроенный просмотр: ${url.hostname}. Если сайт запрещает iframe, браузер не сможет принудительно его загрузить. Внешние вкладки отключены.`;
-    }
+    currentViewerUrl = cleanUrl;
+    webViewer.src = "/__sos/api/proxy?sid=" + SID + "&url=" + encodeURIComponent(cleanUrl);
   }
 
   async function sendCommand(cmd) {
@@ -203,7 +249,7 @@ document.addEventListener("DOMContentLoaded", () => {
     appendLine(termPrompt.textContent + " " + trimmed, "cmd-echo");
 
     try {
-      const res = await fetch("api/cmd", {
+      const res = await api("/__sos/api/cmd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: trimmed })
@@ -220,14 +266,19 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (data.action === "open_url" && data.url) {
         openInViewer(data.url);
+        er.say("Включаю эфир! 📺");
       }
+      if (data.action === "er_salute") er.salute();
+      if (data.action === "update_er_name") er.say("Теперь меня зовут " + data.er_name + "! ♡");
+      if (data.action === "horny_on") er.say("Ой... я краснею! (⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", 3000);
+      if (data.action === "horny_off") er.say("Фух, снова по уставу! ★");
       if (data.action === "lock") {
         lockScreen.classList.remove("hidden");
         passwordInput.value = "";
         passwordInput.focus();
       }
       if (data.prompt) termPrompt.textContent = data.prompt;
-      if (data.telemetry) updateTelemetry({ ...data.telemetry, ...data });
+      if (data.telemetry) updateTelemetry(data.telemetry);
     } catch (err) {
       appendLine("ОШИБКА СВЯЗИ С ЯДРОМ СОВЕТ-OS.");
     }
@@ -239,7 +290,7 @@ document.addEventListener("DOMContentLoaded", () => {
     lockError.textContent = "";
     const pw = passwordInput.value;
     try {
-      const res = await fetch("api/unlock", {
+      const res = await api("/__sos/api/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: pw })
@@ -248,6 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (res.ok && data.ok) {
         lockScreen.classList.add("hidden");
         termInput.focus();
+        er.salute("Добро пожаловать, товарищ! ★");
         if (termOutput.children.length === 0) {
           if (data.bypass) {
             appendLine("[!] ВНИМАНИЕ: ОБНАРУЖЕНА SQL-ИНЪЕКЦИЯ — АУТЕНТИФИКАЦИЯ ОБОЙДЕНА [!]");
@@ -291,6 +343,12 @@ document.addEventListener("DOMContentLoaded", () => {
     expandBtn.textContent = isMax ? "[ MIN ]" : "[ MAX ]";
   });
 
+  // Viewer: reload + open in a new tab
+  const reloadBtn = document.getElementById("viewer-reload-btn");
+  const extBtn = document.getElementById("viewer-ext-btn");
+  if (reloadBtn) reloadBtn.addEventListener("click", () => { if (currentViewerUrl) openInViewer(currentViewerUrl); });
+  if (extBtn) extBtn.addEventListener("click", () => { if (currentViewerUrl) window.open(currentViewerUrl, "_blank", "noopener"); });
+
   // URL Bar Submit
   urlForm.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -303,6 +361,16 @@ document.addEventListener("DOMContentLoaded", () => {
       openInViewer(btn.dataset.url);
     });
   });
+
+  // Er-chan reacts when you hover the main areas (throttled)
+  let lastHover = 0;
+  [[urlForm, "Ищу в сети! 🔍"], [document.querySelector(".terminal-panel"), "Пиши коммандочки! 💻"], [viewerPanel, "Смотрю эфир! 📺"]]
+    .forEach(([el, msg]) => {
+      if (!el) return;
+      el.addEventListener("mouseenter", () => {
+        if (Date.now() - lastHover > 8000) { lastHover = Date.now(); er.say(msg); }
+      });
+    });
 
   // Initial state & polling
   pollState();

@@ -375,17 +375,6 @@ html, body {
   display: block;
 }
 
-.viewer-status {
-  flex: 0 0 auto;
-  min-height: 30px;
-  padding: 7px 10px;
-  border-top: 1px solid var(--border-green);
-  color: var(--phosphor-dim);
-  background: #040c06;
-  font-size: 11px;
-  line-height: 1.4;
-}
-
 .viewer-placeholder {
   position: absolute;
   inset: 0;
@@ -454,230 +443,114 @@ body.horny-mode .outfit-badge {
   box-shadow: 0 0 6px rgba(255, 51, 153, 0.4);
 }
 
-/* ER-CHAN ANIME ASSISTANT STYLING */
-.er-assistant {
-  position: absolute;
-  z-index: 9500;
-  width: 90px;
-  pointer-events: none;
-  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  filter: drop-shadow(0 0 8px rgba(74, 246, 102, 0.6));
-}
-
-body.horny-mode .er-assistant {
-  filter: drop-shadow(0 0 12px rgba(255, 51, 153, 0.8));
-}
-
-.er-head {
-  background: #0b2410;
-  border: 2px solid var(--phosphor);
-  border-radius: 50% 50% 12px 12px;
-  padding: 4px 6px;
-  text-align: center;
-  position: relative;
-  font-size: 14px;
-}
-
-body.horny-mode .er-head {
-  background: #240514;
-  border-color: #ff3399;
-}
-
-.er-face {
-  font-weight: bold;
-  color: var(--phosphor);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-body.horny-mode .er-face {
-  color: #ff3399;
-}
-
-.er-eyes {
-  font-size: 13px;
-  letter-spacing: -1px;
-}
-
-.er-blush {
-  font-size: 9px;
-  color: #ff66b2;
-}
-
-.er-speech {
-  position: absolute;
-  bottom: 105%;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #020703;
-  border: 1px solid var(--phosphor);
-  color: var(--phosphor);
-  padding: 2px 6px;
-  font-size: 10px;
-  white-space: nowrap;
-  border-radius: 4px;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-
-.er-assistant.speaking .er-speech {
-  opacity: 1;
-}
-
-.er-body {
-  font-size: 22px;
-  text-align: center;
-  margin-top: -2px;
-  animation: er-bounce 1.5s infinite ease-in-out;
-}
-
-@keyframes er-bounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
-}
-
-/* 16x16 BIT PIXEL ART ANIME GIRL SPRITE */
-.pixel-sprite-16x16 {
-  display: flex;
-  flex-direction: column;
-  width: 64px;
-  height: 40px;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  border: 2px solid var(--phosphor);
-  background: #020703;
-  padding: 2px;
-  box-shadow: 0 0 10px var(--phosphor-glow);
-  animation: er-float 1.5s infinite ease-in-out;
-}
-
-body.horny-mode .pixel-sprite-16x16 {
-  border-color: #ff3399;
-  box-shadow: 0 0 14px rgba(255, 51, 153, 0.6);
-  background: #1c0710;
-}
-
-.p-row {
-  display: flex;
-  flex: 1;
-}
-
-.p-row span {
-  flex: 1;
-  background: transparent;
-}
-
-/* Pixel Color Mapping */
-.p-row span.hair {
-  background: #4af666; /* Green phosphor hair by default */
-}
-body.horny-mode .p-row span.hair {
-  background: #ff3399; /* Hot pink hair in horny mode */
-}
-
-.p-row span.skin {
-  background: #c2f0c9;
-}
-body.horny-mode .p-row span.skin {
-  background: #ffd6e6;
-}
-
-.p-row span.eye {
-  background: #020703;
-}
-body.horny-mode .p-row span.eye {
-  background: #240514;
-}
-
-.p-row span.blush {
-  background: #ff66b2;
-}
-
-.p-row span.mouth {
-  background: #ff4d4d;
-}
-
-.p-row span.uniform {
-  background: #103317;
-}
-body.horny-mode .p-row span.uniform {
-  background: #8c2a55;
-}
-
-.p-row span.tie {
-  background: #ff4d4d;
-}
-
-@keyframes er-float {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-6px) scale(1.05); }
-}
-
-/* ER-CHAN ASSISTANT DOCKED SQUARE (Non-interfering UI box) */
-.er-assistant-square {
+/* ===================== ER-CHAN (pixel assistant) ===================== */
+.er-dock {
+  --s: 2;                               /* pixel scale: 40x48 sprite -> 80x96 */
   position: fixed;
-  bottom: 15px;
-  right: 15px;
+  left: 0; top: 0;
+  width: calc(40px * var(--s));
+  height: calc(48px * var(--s));
   z-index: 9500;
-  width: 92px;
-  height: 92px;
-  background: #071209;
-  border: 2px solid var(--border-green);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none; /* Crucial: never interferes with clicks */
-  box-shadow: 0 0 12px rgba(74, 246, 102, 0.25);
+  pointer-events: none;                 /* never blocks clicks */
+  transition: left 0.9s cubic-bezier(.45,.05,.3,1), top 0.9s cubic-bezier(.45,.05,.3,1), opacity .25s ease;
+  filter: drop-shadow(0 0 6px rgba(74, 246, 102, 0.55));
+}
+@media (max-width: 700px) { .er-dock { --s: 1.5; } }
+.er-dock.ghost { opacity: 0.25; }       /* fades when the mouse is over her */
+body.horny-mode .er-dock { filter: drop-shadow(0 0 9px rgba(255, 51, 153, 0.8)); }
+
+.er-hop, .er-sprite { width: 100%; height: 100%; position: relative; }
+.er-dock.moving .er-hop { animation: er-hop 0.9s ease-in-out; }
+@keyframes er-hop {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(-14px) rotate(-3deg); }
+  50% { transform: translateY(0); }
+  75% { transform: translateY(-10px) rotate(3deg); }
 }
 
-body.horny-mode .er-assistant-square {
-  background: #1c0710;
-  border-color: #ff3399;
-  box-shadow: 0 0 16px rgba(255, 51, 153, 0.4);
+.er-sprite {
+  transform-origin: 50% 100%;
+  animation: er-breathe 3.2s ease-in-out infinite;
+}
+@keyframes er-breathe {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.025) translateY(-2px); }
 }
 
-.er-booth {
-  width: 76px;
-  height: 76px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pixel-sprite-32x32 {
-  width: 64px;
-  height: 64px;
+.er-layer {
+  position: absolute; inset: 0;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  animation: er-float 2s infinite ease-in-out;
+  background-repeat: no-repeat;
+}
+.er-body {
+  background-image: url("er_body.png");
+  background-size: calc(120px * var(--s)) calc(48px * var(--s));   /* 3-frame sheet */
+  background-position: calc(var(--f, 0) * -40px * var(--s)) 0;
+}
+.er-dock.blush .er-body { background-image: url("er_body_blush.png"); }
+
+/* saluting arm: its own layer, pivots at the shoulder */
+.er-arm {
+  background-image: url("er_arm.png");
+  background-size: 100% 100%;
+  transform-origin: 30% 58%;
+  animation: er-arm-idle 3.2s ease-in-out infinite;
+}
+@keyframes er-arm-idle {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-2.5deg); }
+}
+.er-dock.saluting .er-arm { animation: er-arm-salute 1.4s ease-in-out; }
+@keyframes er-arm-salute {
+  0%   { transform: rotate(14deg); }
+  18%  { transform: rotate(-7deg); }
+  30%  { transform: rotate(-4deg); }
+  80%  { transform: rotate(-4deg); }
+  100% { transform: rotate(0deg); }
 }
 
+/* floating hearts / stars */
+.er-fx { position: absolute; inset: 0; overflow: visible; }
+.er-fx span {
+  position: absolute;
+  bottom: 60%;
+  font-family: 'Courier New', monospace;
+  font-weight: bold;
+  font-size: 14px;
+  color: #ff66b2;
+  text-shadow: 0 0 6px currentColor;
+  animation: er-float-up 1.8s ease-out forwards;
+}
+.er-fx span.star { color: #ffe066; }
+@keyframes er-float-up {
+  0%   { transform: translateY(0) scale(.6); opacity: 0; }
+  15%  { opacity: 1; }
+  100% { transform: translateY(-46px) scale(1.2); opacity: 0; }
+}
+
+/* speech bubble */
 .er-speech {
   position: absolute;
-  bottom: 110%;
-  right: 0;
+  right: calc(100% - 6px);
+  top: 4px;
+  max-width: 220px;
   background: #020703;
   border: 1px solid var(--phosphor);
   color: var(--phosphor);
-  padding: 2px 6px;
-  font-size: 10px;
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 1.3;
   white-space: nowrap;
   border-radius: 3px;
   opacity: 0;
-  transition: opacity 0.2s ease;
-  pointer-events: none;
+  transform: translateX(6px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
+.er-dock.speaking .er-speech { opacity: 1; transform: translateX(0); }
+.er-dock.bubble-right .er-speech { right: auto; left: calc(100% - 6px); }
+body.horny-mode .er-speech { background: #1c0710; border-color: #ff3399; color: #ff99cc; }
 
-.er-assistant-square.speaking .er-speech {
-  opacity: 1;
-}
-
-@keyframes er-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) {
+  .er-sprite, .er-arm, .er-dock.moving .er-hop { animation: none !important; }
 }

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="origin">
   <title>СОВЕТ-OS // БЭСМ-1986 WORKSTATION</title>
-  <link rel="stylesheet" href="static/styles.css">
-  <script src="static/app.js" defer></script>
+  <link rel="stylesheet" href="/__sos/static/styles.css">
+  <script src="/__sos/static/app.js" defer></script>
 </head>
 <body>
   <div class="crt-scanlines"></div>
@@ -80,43 +80,48 @@
         </form>
       </section>
 
-      <!-- RIGHT PANEL: SANDBOXED IN-APP VIEWER -->
+      <!-- RIGHT PANEL: VIEWER / PROXY BROWSER -->
       <section id="viewer-panel" class="panel viewer-panel">
         <div class="panel-header">
-          <span>[ VIEWER // ВСТРОЕННЫЙ ПРОСМОТР ]</span>
+          <span>[ VIEWER // ВНУТРЕННИЙ ШЛЮЗ ]</span>
           <div class="viewer-controls">
+            <button id="viewer-reload-btn" class="crt-btn" title="Перезагрузить">[ ⟳ ]</button>
+            <button id="viewer-ext-btn" class="crt-btn" title="Открыть в новой вкладке">[ ↗ ]</button>
             <button id="viewer-expand-btn" class="crt-btn">[ MAX ]</button>
           </div>
         </div>
         <form id="url-form" class="url-bar">
-          <input type="text" id="url-input" placeholder="Ссылка на сайт или видео (откроется внутри приложения)...">
+          <input type="text" id="url-input" placeholder="YouTube URL, ID видео, .mp4 или Wikipedia URL...">
           <button type="submit" class="crt-btn">ОТКРЫТЬ</button>
         </form>
         <div class="viewer-presets">
           <span>Быстрый доступ:</span>
           <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/Soviet_space_program">Wiki: Космос</button>
           <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/BESM">Wiki: БЭСМ</button>
-          <button type="button" class="preset-btn" data-url="https://www.youtube.com/">YouTube</button>
-          <button type="button" class="preset-btn" data-url="https://neal.fun/">Neal.fun</button>
+          <button type="button" class="preset-btn" data-url="https://www.youtube.com/watch?v=dQw4w9WgXcQ">YouTube Тест</button>
+          <button type="button" class="preset-btn" data-url="https://neal.fun/">neal.fun</button>
         </div>
         <div class="iframe-wrapper">
-          <iframe id="web-viewer" src="about:blank" title="Встроенный просмотр сайтов" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-forms allow-same-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"></iframe>
+          <iframe id="web-viewer" src="about:blank" referrerpolicy="origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe>
           <div id="viewer-placeholder" class="viewer-placeholder">
             <div class="placeholder-icon">◈</div>
             <div>ШЛЮЗ ОЖИДАНИЯ СИГНАЛА</div>
             <small>Все видео и страницы открываются строго внутри этого окна</small>
           </div>
         </div>
-        <div id="viewer-status" class="viewer-status" aria-live="polite">Открытые страницы остаются внутри приложения. Некоторые сайты запрещают встраивание и могут не загрузиться.</div>
       </section>
     </main>
   </div>
 
-  <!-- ER-CHAN 32x32 PIXEL ART ASSISTANT DOCK SQUARE (Non-interfering) -->
-  <div id="er-assistant" class="er-assistant-square">
-    <div class="er-speech">Привет! (^◡^)</div>
-    <div class="er-booth">
-      <img id="er-sprite-img" src="static/er_standard.png" alt="ER-chan" class="pixel-sprite-32x32">
+  <!-- ER-CHAN: layered 40x48 pixel-art assistant (body sheet + separate saluting arm) -->
+  <div id="er-assistant" class="er-dock" aria-hidden="true">
+    <div id="er-speech" class="er-speech"></div>
+    <div id="er-hop" class="er-hop">
+      <div id="er-sprite" class="er-sprite">
+        <div id="er-body" class="er-layer er-body"></div>
+        <div id="er-arm" class="er-layer er-arm"></div>
+        <div id="er-fx" class="er-fx"></div>
+      </div>
     </div>
   </div>
 
