@@ -26,8 +26,8 @@ Run locally: `python3 main.py` → http://localhost:8080
 `calc` `roll 2d6` `fortune`. Top-bar buttons **[ ЭЛТ ]** and viewer **[ FX ]** do the same as `crt` / `viewerfx`.
 
 ## Bookmarks
-**▶ YouTube ↗** and **neal.fun ↗** open the real sites in a new tab (they block embedding / bot-check servers).
-Paste a YouTube *video* link into the URL bar to watch it inside the viewer.
+**▶ YouTube** and **neal.fun** (and the `yt` / `neal` commands) open inside the viewer through the built-in proxy.
+Video links clicked on YouTube open in the built-in player. If a site's bot check blocks the proxy, the viewer shows an "open in new tab" button (`[ ↗ ]`).
 
 ## Er-chan (off by default — type `anime on`)
 Commands: `anime on|off`, `salute`, `say <text>`, `setname <name>`, `horny` (pink neon, she blushes).

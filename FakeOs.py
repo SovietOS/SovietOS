@@ -132,8 +132,8 @@ class FakeOS:
                 "  ls | pwd | cd <каталог> | cat <файл> | echo <текст>\n"
                 " СЕТЬ И VIEWER\n"
                 "  open <url>       - Открыть видео/сайт ВНУТРИ окна VIEWER\n"
-                "  yt [запрос]      - Открыть YouTube (новая вкладка), можно с поиском\n"
-                "  neal             - Открыть neal.fun (новая вкладка)\n"
+                "  yt [запрос]      - Открыть YouTube в VIEWER, можно с поиском\n"
+                "  neal             - Открыть neal.fun в VIEWER\n"
                 "  bookmarks        - Список закладок\n"
                 "  connect | disconnect\n"
                 " ЭКРАН\n"
@@ -347,9 +347,13 @@ class FakeOS:
                 url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(" ".join(args))
             else:
                 url = "https://www.youtube.com/"
-            return {"output": f"[ЗАКЛАДКА] YouTube: {url}", "action": "open_external", "url": url}
+            if not self.connected:
+                return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
+            return {"output": f"[ЗАКЛАДКА] YouTube → VIEWER: {url}", "action": "open_url", "url": url}
         elif cmd == "neal":
-            return {"output": "[ЗАКЛАДКА] neal.fun: https://neal.fun/", "action": "open_external", "url": "https://neal.fun/"}
+            if not self.connected:
+                return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
+            return {"output": "[ЗАКЛАДКА] neal.fun → VIEWER: https://neal.fun/", "action": "open_url", "url": "https://neal.fun/"}
         elif cmd == "say":
             if not args:
                 return {"output": "Использование: say <текст>", "action": None}

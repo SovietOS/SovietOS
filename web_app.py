@@ -119,7 +119,7 @@ def read_site_cookie(cookie_header):
 # ----------------------------------------------------------------------------------------
 #  Shim injected into proxied HTML so single-page apps (neal.fun, etc.) believe they are at home
 # ----------------------------------------------------------------------------------------
-SHIM = """<script>(function(){
+SHIM = r"""<script>(function(){
 var O=%(origin)s,P=%(path)s;
 try{history.replaceState(history.state,"",P)}catch(e){}
 function fix(u){try{var a=new URL(u,location.href);if(a.origin===O)return a.pathname+a.search+a.hash}catch(e){}return u}
@@ -129,13 +129,17 @@ if(f)window.fetch=function(i,o){try{if(typeof i==="string"||i instanceof URL){i=
 var xo=XMLHttpRequest.prototype.open;
 XMLHttpRequest.prototype.open=function(m,u){try{arguments[1]=fix(String(u))}catch(e){}return xo.apply(this,arguments)};
 document.addEventListener("click",function(e){
- if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey)return;
+ if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey)return;
  var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;
- var h=a.getAttribute("href");if(!/^https?:/i.test(h))return;
- var u;try{u=new URL(h)}catch(x){return}
+ var h=a.getAttribute("href");if(!h||/^(#|javascript:|mailto:|tel:)/i.test(h))return;
+ var u;try{u=new URL(h,O+location.pathname+location.search)}catch(x){return}
+ if(u.protocol!=="http:"&&u.protocol!=="https:")return;
+ var host=u.hostname.replace(/^(www|m)\./,"");
+ var vid=(host==="youtube.com"&&/^\/(watch|shorts\/|live\/|playlist)/.test(u.pathname))||host==="youtu.be";
+ var abs=/^https?:/i.test(h);
+ if(u.origin===O&&!vid){if(!abs)return;e.preventDefault();location.href=u.pathname+u.search+u.hash;return}
  e.preventDefault();
- if(u.origin===O){location.href=u.pathname+u.search+u.hash}
- else{location.href="%(internal)s/api/proxy?url="+encodeURIComponent(h)+"&sid=%(sid)s"}
+ location.href="%(internal)s/api/proxy?url="+encodeURIComponent(u.href)+"&sid=%(sid)s";
 },true);
 })();</script>"""
 
@@ -344,10 +348,6 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
         if yt:
             return self._send(200, players.render_youtube_player(yt))
         host = (urllib.parse.urlparse(url).hostname or "").lower()
-        if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"):
-            return self._send(200, players.render_notice(
-                "ВНУТРЕННИЙ ВИДЕОШЛЮЗ",
-                "Вставьте прямую ссылку на видео (youtube.com/watch?v=… или youtu.be/…), плейлист (…?list=…) или 11-значный ID."))
         vimeo = players.parse_vimeo(url) if host.endswith("vimeo.com") else None
         if vimeo:
             return self._send(200, players.render_vimeo_player(vimeo))
