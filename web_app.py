@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import calc_page
 import players
 import youtube_browser
 from FakeOs import FakeOS
@@ -514,6 +515,10 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
     def _viewer_entry(self, url, sid, os_inst):
         if os_inst.locked:
             return self._send(403, players.render_notice("ТЕРМИНАЛ ЗАБЛОКИРОВАН", "Введите код доступа."))
+        if (urllib.parse.urlparse(url if url.startswith(("http://", "https://")) else "https://" + url).hostname or "").lower() == "calc.sovietos":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            funcs = [f.strip() for f in q.get("f", [""])[0].split(";") if f.strip()]
+            return self._send(200, calc_page.render_calculator(q.get("mode", ["calc"])[0], funcs, q.get("e", [""])[0]))
         if not os_inst.connected:
             return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Выполните команду connect в терминале."))
         if not url:
@@ -608,6 +613,7 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             res["telemetry"] = os_inst.get_telemetry()
             res["telemetry"]["horny_mode"] = os_inst.horny_mode
             res["telemetry"]["outfit"] = getattr(os_inst, "outfit_state", "standard")
+            res["telemetry"]["er_name"] = os_inst.er_name
             return self._json(200, res)
         return self._send(404, "404 Not Found", "text/plain")
 

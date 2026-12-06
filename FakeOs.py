@@ -28,6 +28,7 @@ from youtube_browser import FEATURED_CHANNELS
 
 HOME_URL = "https://home.sovietos/"                      # built-in browser start page
 YT_DIRECTORY_URL = "https://www.youtube.com/?sos_channels=1"
+CALC_URL = "https://calc.sovietos/"                      # built-in calculator / graph page (works offline)
 SEARCH_URL = "https://html.duckduckgo.com/html/?q="
 SITE_ALIASES = {
     "home": HOME_URL, "youtube": YT_DIRECTORY_URL, "yt": YT_DIRECTORY_URL,
@@ -37,6 +38,7 @@ SITE_ALIASES = {
     "hn": "https://news.ycombinator.com/", "hackernews": "https://news.ycombinator.com/",
     "neal": "https://neal.fun/", "archive": "https://archive.org/", "bbc": "https://www.bbc.com/",
     "roblox": "https://www.roblox.com/", "minecraft": "https://www.minecraft.net/",
+    "calc": CALC_URL, "calculator": CALC_URL, "graph": CALC_URL + "?mode=graph",
 }
 
 
@@ -160,6 +162,7 @@ class FakeOS:
             "viewer_fx": self.viewer_fx,
             "theme": self.theme,
             "girl_visible": self.girl_visible,
+            "er_name": self.er_name,
             "host": self.host,
             "user": self.user
         }
@@ -180,6 +183,8 @@ class FakeOS:
                 "  sysinfo | ps | uptime | whoami | date | about\n"
                 "  history [clear]  - История команд\n"
                 "  lock | clear\n"
+                " УЧЁТНАЯ ЗАПИСЬ (хранится в этом браузере)\n"
+                "  register <имя> <пароль> | login <имя> <пароль> | logout | account | passwd <старый> <новый>\n"
                 " ФАЙЛЫ\n"
                 "  ls | pwd | cd <каталог> | cat <файл> | echo <текст>\n"
                 " СЕТЬ И VIEWER\n"
@@ -200,7 +205,10 @@ class FakeOS:
                 "  anime [on|off]   - Показать/скрыть Эр-чан\n"
                 "  salute | say <текст> | setname <имя>\n"
                 " РАЗНОЕ\n"
-                "  calc <выражение> | roll [NdM] | fortune"
+                "  calc             - Открыть калькулятор в VIEWER\n"
+                "  calc <выражение> - Посчитать прямо в терминале\n"
+                "  graph [f(x)]     - Графический режим: graph sin(x); x^2/4 (до 3 функций)\n"
+                "  roll [NdM] | fortune"
             )
             return {"output": help_text, "action": None}
         elif cmd == "sysinfo":
@@ -364,11 +372,21 @@ class FakeOS:
             ), "action": None}
         elif cmd == "calc":
             if not args:
-                return {"output": "Использование: calc 2+2*(3-1)", "action": None}
+                return {"output": "[ВЫЧИСЛИТЕЛЬ] Калькулятор открыт в VIEWER. Быстро в строке: calc 2+2*(3-1). График: graph sin(x)",
+                        "action": "open_url", "url": CALC_URL}
             try:
                 return {"output": str(_safe_calc(" ".join(args))), "action": None}
             except Exception as exc:
                 return {"output": f"calc: ошибка ({exc})", "action": None}
+        elif cmd in ("graph", "plot", "gfx"):
+            remainder = re.sub(r"^\S+\s*", "", cmd_str, count=1).strip()
+            url = CALC_URL + "?mode=graph"
+            if remainder:
+                url += "&f=" + urllib.parse.quote(remainder)
+            hint = f" y = {remainder}" if remainder else ""
+            return {"output": f"[ВЫЧИСЛИТЕЛЬ] Графический режим открыт в VIEWER.{hint}\n"
+                              "Несколько функций через ';' (до 3). Мышь: сдвиг, колесо — масштаб.",
+                    "action": "open_url", "url": url}
         elif cmd == "roll":
             n, sides = 1, 6
             if args:
@@ -411,8 +429,10 @@ class FakeOS:
             low = query.lower()
             matches = [c for c in FEATURED_CHANNELS if low in c["title"].lower()]
             if len(matches) == 1:
-                return {"output": f"[YOUTUBE] {matches[0]['title']} → список видео в VIEWER.",
-                        "action": "open_url", "url": YT_DIRECTORY_URL + "&channel=" + matches[0]["id"]}
+                c = matches[0]
+                target = ("&channel=" + c["id"]) if c.get("id") else ("&q=" + urllib.parse.quote(c.get("query") or c["title"]))
+                return {"output": f"[YOUTUBE] {c['title']} → VIEWER.",
+                        "action": "open_url", "url": YT_DIRECTORY_URL + target}
             return {"output": f"[YOUTUBE] Поиск каналов «{query}» → VIEWER.",
                     "action": "open_url", "url": YT_DIRECTORY_URL + "&q=" + urllib.parse.quote(query)}
         elif cmd == "neal":

@@ -238,7 +238,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (typeof data.connected === "boolean") {
       connDot.className = "status-dot " + (data.connected ? "online" : "offline");
       connText.textContent = data.connected ? "ОНЛАЙН" : "ОФФЛАЙН";
-      if (!data.connected && lastConnectedState !== false) {
+      if (!data.connected && lastConnectedState !== false && !currentViewerUrl.startsWith("https://calc.sovietos/")) {
         webViewer.src = "about:blank";
         currentViewerUrl = "";
         viewerHistory = [];
@@ -304,6 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
       updateFxHole();
     }
     if (typeof data.theme === "string") document.body.setAttribute("data-theme", data.theme);
+    syncAccountOnUnlock(data);
   }
 
   // Cut a hole in the scanline/vignette overlays over the VIEWER when viewer effects are off
@@ -325,11 +326,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (w) new ResizeObserver(updateFxHole).observe(w);
   }
 
+  let lastCmdDoneAt = 0;
   async function pollState() {
     try {
+      const startedAt = Date.now();
       const res = await api("/__sos/api/state");
       if (res.ok) {
         const data = await res.json();
+        if (startedAt < lastCmdDoneAt) return;   // stale: a command changed the state while this poll was in flight
         updateTelemetry(data);
       }
     } catch (e) {
@@ -343,8 +347,10 @@ document.addEventListener("DOMContentLoaded", () => {
   let viewerHistoryIndex = -1;
   const HOME_URL = "https://home.sovietos/";
   const YT_DIRECTORY = "https://www.youtube.com/?sos_channels=1";
+  const CALC_URL = "https://calc.sovietos/";
   const browserAliases = {
     home: HOME_URL, youtube: YT_DIRECTORY, yt: YT_DIRECTORY,
+    calc: CALC_URL, calculator: CALC_URL, graph: CALC_URL + "?mode=graph",
     google: "https://www.google.com/", duckduckgo: "https://duckduckgo.com/", ddg: "https://duckduckgo.com/",
     wikipedia: "https://en.wikipedia.org/", wiki: "https://en.wikipedia.org/",
     reddit: "https://old.reddit.com/", github: "https://github.com/",
@@ -369,7 +375,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(raw);
   }
   // The built-in start page has no real address, so keep the address bar empty for it.
-  function displayUrl(url) { return /^https:\/\/home\.sovietos\/?$/i.test(url) ? "" : url; }
+  function displayUrl(url) { return /^https:\/\/(home|calc)\.sovietos\/?(\?.*)?$/i.test(url) ? "" : url; }
   function updateViewerNavButtons() {
     if (backBtn) backBtn.disabled = viewerHistoryIndex <= 0;
     if (forwardBtn) forwardBtn.disabled = viewerHistoryIndex < 0 || viewerHistoryIndex >= viewerHistory.length - 1;
@@ -432,10 +438,131 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (e) { /* Ignore malformed messages from embedded pages. */ }
   });
 
+  // ---- accounts: name + password, stored only in this browser (localStorage) ----
+  // Passwords are kept as salted PBKDF2-SHA256 hashes. This protects the saved settings from casual
+  // snooping on the same browser; nothing is sent to or kept on the server, and clearing the browser's
+  // site data deletes the accounts.
+  const ACC_KEY = "sos_accounts_v1", ACTIVE_KEY = "sos_active_account";
+  const ACC_NAME_RE = /^[A-Za-z0-9_\-А-Яа-яЁё]{3,20}$/;
+  const SETTING_KEYS = ["theme", "crt", "viewer_fx", "girl_visible", "er_name", "horny_mode"];
+  let applyingSettings = false, settingsInit = false, settingsReady = false;
+  // After each unlock, restore the logged-in account's saved settings once; only then start saving changes
+  // (otherwise a fresh server session's defaults would overwrite what was saved).
+  function syncAccountOnUnlock(data) {
+    if (data.locked === true) { settingsInit = false; settingsReady = false; return; }
+    if (data.locked !== false || settingsInit) return;
+    settingsInit = true;
+    const rec = accDb()[activeAccount().toLowerCase()];
+    if (rec) applySettings(rec.settings).finally(() => { settingsReady = true; });
+    else settingsReady = true;
+  }
+  function accDb() { try { return JSON.parse(localStorage.getItem(ACC_KEY) || "{}") || {}; } catch (e) { return {}; } }
+  function accWrite(db) { localStorage.setItem(ACC_KEY, JSON.stringify(db)); }
+  function activeAccount() { try { return localStorage.getItem(ACTIVE_KEY) || ""; } catch (e) { return ""; } }
+  const b64 = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function hashPassword(password, saltB64) {
+    if (!window.crypto || !crypto.subtle) throw new Error("нужен HTTPS (WebCrypto недоступен)");
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(saltB64), iterations: 200000 }, key, 256);
+    return b64(bits);
+  }
+  function currentSettings(data) {
+    const out = {};
+    SETTING_KEYS.forEach((k) => { if (data[k] !== undefined) out[k] = data[k]; });
+    return out;
+  }
+  function persistSettings(data) {
+    const name = activeAccount();
+    if (!name || !settingsReady || applyingSettings || !data || typeof data.theme !== "string") return;
+    const db = accDb(), rec = db[name.toLowerCase()];
+    if (!rec) return;
+    const snap = Object.assign({}, rec.settings || {}, currentSettings(data));
+    if (JSON.stringify(snap) !== JSON.stringify(rec.settings || {})) {
+      rec.settings = snap;
+      try { accWrite(db); } catch (e) { /* storage full or blocked */ }
+    }
+  }
+  async function runSilent(command) {
+    const res = await api("/__sos/api/cmd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command }) });
+    const data = await res.json();
+    if (data && data.telemetry) updateTelemetry(data.telemetry);
+  }
+  async function applySettings(st) {
+    applyingSettings = true;
+    try {
+      if (!st) return;
+      if (typeof st.theme === "string") await runSilent("theme " + st.theme);
+      if (typeof st.crt === "boolean") await runSilent("crt " + (st.crt ? "on" : "off"));
+      if (typeof st.viewer_fx === "boolean") await runSilent("viewerfx " + (st.viewer_fx ? "on" : "off"));
+      if (typeof st.er_name === "string" && st.er_name) await runSilent("setname " + st.er_name);
+      if (typeof st.girl_visible === "boolean") await runSilent("anime " + (st.girl_visible ? "on" : "off"));
+      if (typeof st.horny_mode === "boolean") await runSilent("horny " + (st.horny_mode ? "on" : "off"));
+    } finally { applyingSettings = false; }
+  }
+  async function handleAccountCommand(cmdline) {
+    const [cmd, ...args] = cmdline.trim().split(/\s+/);
+    const c = cmd.toLowerCase(), db = accDb(), active = activeAccount();
+    const say = (t) => appendLine("[УЧЁТ] " + t);
+    try {
+      if (c === "register") {
+        if (args.length !== 2) return say("Использование: register <имя> <пароль>   (имя 3–20 символов, пароль 6–64)");
+        if (active) return say("Вы уже вошли как " + active + ". Сначала: logout");
+        const [name, pw] = args;
+        if (!ACC_NAME_RE.test(name)) return say("Имя: 3–20 символов (буквы, цифры, _ и -).");
+        if (pw.length < 6 || pw.length > 64) return say("Пароль: от 6 до 64 символов.");
+        if (db[name.toLowerCase()]) return say("Такое имя уже занято в этом браузере.");
+        const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+        db[name.toLowerCase()] = { name, salt, hash: await hashPassword(pw, salt), settings: {} };
+        accWrite(db);
+        localStorage.setItem(ACTIVE_KEY, name);
+        settingsInit = settingsReady = true;   // skip the on-unlock restore: this session is already the source of truth
+        const st = await api("/__sos/api/state").then((r) => r.json());
+        persistSettings(st);
+        return say("Учётная запись «" + name + "» создана, вы вошли. Тема, ЭЛТ и Эр-чан сохраняются автоматически — в этом браузере.");
+      }
+      if (c === "login") {
+        if (args.length !== 2) return say("Использование: login <имя> <пароль>");
+        const rec = db[args[0].toLowerCase()];
+        const ok = rec && (await hashPassword(args[1], rec.salt)) === rec.hash;
+        if (!ok) return say("Неверное имя или пароль.");
+        localStorage.setItem(ACTIVE_KEY, rec.name);
+        settingsInit = true;
+        await applySettings(rec.settings);
+        settingsReady = true;
+        return say("Добро пожаловать, " + rec.name + ". Сохранённые настройки загружены.");
+      }
+      if (c === "logout") {
+        if (!active) return say("Вы не вошли в учётную запись.");
+        localStorage.removeItem(ACTIVE_KEY);
+        return say(active + ": выход выполнен.");
+      }
+      if (c === "passwd") {
+        if (!active) return say("Сначала войдите: login <имя> <пароль>");
+        if (args.length !== 2) return say("Использование: passwd <старый пароль> <новый пароль>");
+        const rec = db[active.toLowerCase()];
+        if ((await hashPassword(args[0], rec.salt)) !== rec.hash) return say("Старый пароль неверен.");
+        if (args[1].length < 6 || args[1].length > 64) return say("Пароль: от 6 до 64 символов.");
+        rec.salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+        rec.hash = await hashPassword(args[1], rec.salt);
+        accWrite(db);
+        return say("Пароль изменён.");
+      }
+      return say(active
+        ? "Вы вошли как " + active + ". Настройки сохраняются автоматически в этом браузере."
+        : "Гость. register <имя> <пароль> — создать; login <имя> <пароль> — войти. Данные хранятся только в этом браузере.");
+    } catch (e) {
+      say("Ошибка: " + (e && e.message ? e.message : e));
+    }
+  }
+
   async function sendCommand(cmd) {
     const trimmed = cmd.trim();
     if (!trimmed) return;
-    appendLine(termPrompt.textContent + " " + trimmed, "cmd-echo");
+    // never echo passwords on screen
+    const shown = trimmed.replace(/^(register|login)\s+(\S+)\s+.*$/i, "$1 $2 ***").replace(/^passwd\s+.*$/i, "passwd *** ***");
+    appendLine(termPrompt.textContent + " " + shown, "cmd-echo");
+    if (/^(register|login|logout|account|passwd)(\s|$)/i.test(trimmed)) { await handleAccountCommand(trimmed); return; }
 
     try {
       const res = await api("/__sos/api/cmd", {
@@ -472,7 +599,8 @@ document.addEventListener("DOMContentLoaded", () => {
         passwordInput.focus();
       }
       if (data.prompt) termPrompt.textContent = data.prompt;
-      if (data.telemetry) updateTelemetry(data.telemetry);
+      if (data.telemetry) { updateTelemetry(data.telemetry); persistSettings(data.telemetry); }
+      lastCmdDoneAt = Date.now();
     } catch (err) {
       appendLine("ОШИБКА СВЯЗИ С ЯДРОМ СОВЕТ-OS.");
     }

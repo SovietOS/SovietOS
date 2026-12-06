@@ -85,8 +85,11 @@ class CommandTests(unittest.TestCase):
             self.assertIn(ch["title"], r["output"])
 
     def test_yt_with_a_featured_name_opens_that_channel(self):
-        r = self.os.execute("yt veritasium")
-        self.assertTrue(r["url"].endswith("&channel=" + yb.FEATURED_CHANNELS[0]["id"]))
+        r = self.os.execute("yt abylit")
+        self.assertTrue(r["url"].endswith("&q=Abylit"))
+
+    def test_featured_list_is_only_abylit(self):
+        self.assertEqual([c["title"] for c in yb.FEATURED_CHANNELS], ["Abylit"])
 
     def test_yt_with_unknown_name_searches(self):
         r = self.os.execute("yt some other channel")
@@ -94,7 +97,10 @@ class CommandTests(unittest.TestCase):
 
     def test_featured_channel_ids_are_valid(self):
         for ch in yb.FEATURED_CHANNELS:
-            self.assertRegex(ch["id"], r"^UC[A-Za-z0-9_-]{20,30}$")
+            if ch.get("id"):
+                self.assertRegex(ch["id"], r"^UC[A-Za-z0-9_-]{20,30}$")
+            else:
+                self.assertTrue(ch.get("query"))
 
 
 class PageRouteTests(unittest.TestCase):
@@ -127,7 +133,8 @@ class PageRouteTests(unittest.TestCase):
 
     def test_directory_page_embeds_featured_names(self):
         page = self.entry(YT_DIRECTORY_URL)
-        self.assertIn("Veritasium", page)
+        self.assertIn("Abylit", page)
+        self.assertNotIn("Veritasium", page)
         self.assertIn("showFeatured", page)
 
     def test_directory_page_prefills_search_query(self):
