@@ -24,6 +24,42 @@ def _load_native():
         _LIB = None
 _load_native()
 
+from youtube_browser import FEATURED_CHANNELS
+
+HOME_URL = "https://home.sovietos/"                      # built-in browser start page
+YT_DIRECTORY_URL = "https://www.youtube.com/?sos_channels=1"
+SEARCH_URL = "https://html.duckduckgo.com/html/?q="
+SITE_ALIASES = {
+    "home": HOME_URL, "youtube": YT_DIRECTORY_URL, "yt": YT_DIRECTORY_URL,
+    "google": "https://www.google.com/", "duckduckgo": "https://duckduckgo.com/", "ddg": "https://duckduckgo.com/",
+    "wikipedia": "https://en.wikipedia.org/", "wiki": "https://en.wikipedia.org/",
+    "reddit": "https://old.reddit.com/", "github": "https://github.com/",
+    "hn": "https://news.ycombinator.com/", "hackernews": "https://news.ycombinator.com/",
+    "neal": "https://neal.fun/", "archive": "https://archive.org/", "bbc": "https://www.bbc.com/",
+    "roblox": "https://www.roblox.com/", "minecraft": "https://www.minecraft.net/",
+}
+
+
+def resolve_browser_input(text):
+    """What the operator typed -> URL. No full URL needed: site names, bare domains or plain words all work."""
+    raw = (text or "").strip()
+    if not raw:
+        return HOME_URL
+    if re.fullmatch(r"https?://\S+", raw, re.I):
+        return raw
+    # 11-char YouTube video ID (but not an ordinary 11-letter word such as "programming")
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", raw) and (re.search(r"[0-9_-]", raw) or re.search(r"[A-Z]", raw[1:])):
+        return "https://www.youtube.com/watch?v=" + raw
+    if raw.lower() in SITE_ALIASES:
+        return SITE_ALIASES[raw.lower()]
+    m = re.fullmatch(r"(?:wiki|wikipedia)\s+(.+)", raw, re.I)
+    if m:
+        return "https://en.wikipedia.org/w/index.php?search=" + urllib.parse.quote_plus(m.group(1).strip())
+    if re.fullmatch(r"(?:localhost|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?::\d+)?(?:[/?#]\S*)?", raw):
+        return "https://" + raw
+    return SEARCH_URL + urllib.parse.quote_plus(raw)
+
+
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
         ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
 
@@ -147,9 +183,11 @@ class FakeOS:
                 " ФАЙЛЫ\n"
                 "  ls | pwd | cd <каталог> | cat <файл> | echo <текст>\n"
                 " СЕТЬ И VIEWER\n"
-                "  browse           - Открыть браузер в VIEWER\n"
-                "  open <url/текст> - Адрес или поиск по словам внутри VIEWER\n"
-                "  yt                - Поиск каналов YouTube; выбрать канал для списка видео\n"
+                "  browse           - Браузер: адрес, название сайта или слова для поиска (без https://)\n"
+                "  browse <что угодно> - Например: browse wikipedia | browse example.com | browse борщ рецепт\n"
+                "  open <текст>     - То же, что browse\n"
+                "  yt               - Список каналов YouTube → выбери канал → список видео\n"
+                "  yt <название>    - Открыть канал или найти его по названию\n"
                 "  neal             - Открыть neal.fun в VIEWER\n"
                 "  bookmarks        - Список закладок\n"
                 "  connect | disconnect\n"
@@ -253,27 +291,10 @@ class FakeOS:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
             if not remainder:
                 if cmd == "browse":
-                    url = "https://www.google.com/"
-                    return {"output": "[VIEWER] Браузер открыт. Введите адрес или поисковый запрос.", "action": "open_url", "url": url}
-                return {"output": "Использование: open <адрес или поисковый запрос>", "action": None}
-            aliases = {
-                "youtube": "https://www.youtube.com/",
-                "google": "https://www.google.com/",
-                "wikipedia": "https://en.wikipedia.org/",
-                "roblox": "https://www.roblox.com/",
-                "minecraft": "https://www.minecraft.net/",
-            }
-            value = remainder.strip()
-            if re.fullmatch(r"[A-Za-z0-9_-]{11}", value):
-                url = "https://www.youtube.com/watch?v=" + value
-            elif value.lower() in aliases:
-                url = aliases[value.lower()]
-            elif value.startswith(("http://", "https://")):
-                url = value
-            elif re.match(r"^(localhost|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?::\d+)?(?:/|$)", value):
-                url = "https://" + value
-            else:
-                url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(value)
+                    return {"output": "[VIEWER] Браузер открыт. Введите адрес, название сайта или слова для поиска — полный URL не нужен.",
+                            "action": "open_url", "url": HOME_URL}
+                return {"output": "Использование: open <адрес, сайт или слова для поиска>", "action": None}
+            url = resolve_browser_input(remainder)
             return {"output": f"[VIEWER] Открываю: {url}", "action": "open_url", "url": url}
         elif cmd == "horny":
             if args and args[0].lower() in ["off", "0", "false"]:
@@ -378,12 +399,22 @@ class FakeOS:
                 return {"output": f"[ЭКРАН] Люминофор: {arg}.", "action": "fx"}
             return {"output": "Темы: " + ", ".join(themes) + f"  (сейчас: {self.theme}). Пример: theme amber", "action": None}
         elif cmd in ("bookmarks", "bm"):
-            return {"output": "ЗАКЛАДКИ:\n  yt          - Поиск каналов YouTube в VIEWER\n  neal         - https://neal.fun", "action": None}
+            return {"output": "ЗАКЛАДКИ:\n  yt           - Каналы YouTube\n  browse       - Браузер (главная страница)\n  neal         - https://neal.fun", "action": None}
         elif cmd == "yt":
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
-            url = "https://www.youtube.com/?sos_channels=1"
-            return {"output": "[YOUTUBE] Поиск каналов → VIEWER. Выберите канал, чтобы увидеть его видео, даты и просмотры.", "action": "open_url", "url": url}
+            query = re.sub(r"^\S+\s*", "", cmd_str, count=1).strip()
+            names = " · ".join(c["title"] for c in FEATURED_CHANNELS)
+            if not query:
+                return {"output": "[YOUTUBE] Каналы: " + names + "\nВыберите канал в VIEWER — откроется список его видео. Другой канал: yt <название>.",
+                        "action": "open_url", "url": YT_DIRECTORY_URL}
+            low = query.lower()
+            matches = [c for c in FEATURED_CHANNELS if low in c["title"].lower()]
+            if len(matches) == 1:
+                return {"output": f"[YOUTUBE] {matches[0]['title']} → список видео в VIEWER.",
+                        "action": "open_url", "url": YT_DIRECTORY_URL + "&channel=" + matches[0]["id"]}
+            return {"output": f"[YOUTUBE] Поиск каналов «{query}» → VIEWER.",
+                    "action": "open_url", "url": YT_DIRECTORY_URL + "&q=" + urllib.parse.quote(query)}
         elif cmd == "neal":
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}

@@ -1,5 +1,6 @@
 """Video player pages rendered inside the VIEWER iframe (CRT / phosphor style)."""
 import html
+import json
 import re
 import urllib.parse
 
@@ -273,3 +274,93 @@ def render_notice(title, text, link=None):
     body = ('<div style="padding:24px;line-height:1.6;overflow:auto"><h3>★ ' + html.escape(title) + "</h3><p>" +
             html.escape(text) + "</p>" + extra + "</div>")
     return _page(title, body)
+
+
+# --------------------------------------------------------------------------------------
+#  browser start page (opened by `browse`): type a site name, a domain or plain words
+# --------------------------------------------------------------------------------------
+HOME_TILES = (
+    ("Wikipedia", "en.wikipedia.org", "https://en.wikipedia.org/"),
+    ("DuckDuckGo", "duckduckgo.com", "https://html.duckduckgo.com/html/"),
+    ("YouTube: каналы", "список каналов", "https://www.youtube.com/?sos_channels=1"),
+    ("Reddit", "old.reddit.com", "https://old.reddit.com/"),
+    ("GitHub", "github.com", "https://github.com/"),
+    ("Hacker News", "news.ycombinator.com", "https://news.ycombinator.com/"),
+    ("Internet Archive", "archive.org", "https://archive.org/"),
+    ("BBC", "bbc.com", "https://www.bbc.com/"),
+    ("neal.fun", "neal.fun", "https://neal.fun/"),
+)
+
+_HOME_CSS = """
+.home{flex:1;overflow:auto;padding:22px;max-width:900px;width:100%;margin:0 auto}
+.home h2{margin:6px 0 6px;font-size:20px;color:#8aff9c}
+.home .lead{color:#2fa045;font-size:12px;line-height:1.6;margin:0 0 14px}
+.sf{display:flex;gap:6px;flex-wrap:wrap}
+.sf input{flex:1;min-width:180px;background:#020703;border:1px solid #245c30;color:#8aff9c;padding:11px 12px;
+  font:inherit;font-size:14px;outline:none}
+.sf input:focus{border-color:#4af666}
+.sf select{padding:0 8px}
+.sf .btn{padding:0 16px;font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:20px}
+.tile{display:flex;flex-direction:column;gap:3px;padding:12px;border:1px solid #1a4223;background:#050e07;
+  color:#4af666;text-decoration:none}
+.tile:hover,.tile:focus-visible{background:#0b2410;border-color:#4af666;outline:none}
+.tile small{color:#2fa045;font-size:11px}
+.ex{margin-top:16px;color:#2fa045;font-size:11px;line-height:1.7}
+"""
+
+_HOME_JS = r"""
+(function(){
+var ENGINES={ddg:"https://html.duckduckgo.com/html/?q=",bing:"https://www.bing.com/search?q=",wiki:"https://en.wikipedia.org/w/index.php?search="};
+var ALIAS={youtube:"https://www.youtube.com/?sos_channels=1",yt:"https://www.youtube.com/?sos_channels=1",
+ wikipedia:"https://en.wikipedia.org/",wiki:"https://en.wikipedia.org/",reddit:"https://old.reddit.com/",
+ github:"https://github.com/",hn:"https://news.ycombinator.com/",hackernews:"https://news.ycombinator.com/",
+ neal:"https://neal.fun/",archive:"https://archive.org/",bbc:"https://www.bbc.com/",
+ duckduckgo:"https://duckduckgo.com/",ddg:"https://duckduckgo.com/",google:"https://www.google.com/"};
+function resolve(raw,engine){
+  raw=raw.trim();if(!raw)return"";
+  if(/^https?:\/\/\S+$/i.test(raw))return raw;
+  if(/^[A-Za-z0-9_-]{11}$/.test(raw)&&(/[0-9_-]/.test(raw)||/[A-Z]/.test(raw.slice(1))))return"https://www.youtube.com/watch?v="+raw;
+  if(ALIAS[raw.toLowerCase()])return ALIAS[raw.toLowerCase()];
+  var m=raw.match(/^(?:wiki|wikipedia)\s+(.+)$/i);
+  if(m)return ENGINES.wiki+encodeURIComponent(m[1].trim());
+  if(/^(localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$/i.test(raw))return"https://"+raw;
+  return(ENGINES[engine]||ENGINES.ddg)+encodeURIComponent(raw);
+}
+function go(url){
+  try{parent.postMessage({type:"sos-viewer-navigation",url:url},location.origin)}catch(e){}
+  location.href="/__sos/api/proxy?sid="+encodeURIComponent(SID)+"&entry=1&url="+encodeURIComponent(url);
+}
+document.getElementById("sf").addEventListener("submit",function(e){
+  e.preventDefault();var u=resolve(document.getElementById("q").value,document.getElementById("eng").value);if(u)go(u);
+});
+[].forEach.call(document.querySelectorAll(".tile"),function(a){
+  a.addEventListener("click",function(e){e.preventDefault();go(a.dataset.url)});
+});
+document.getElementById("q").focus();
+})();
+"""
+
+
+def render_browser_home(sid):
+    safe_sid = re.sub(r"[^A-Za-z0-9_-]", "", sid or "")
+    tiles = "".join(
+        '<a class="tile" data-url="' + html.escape(url, quote=True) + '" href="/__sos/api/proxy?sid=' + safe_sid +
+        "&entry=1&url=" + urllib.parse.quote(url, safe="") + '"><span>' + html.escape(name) + "</span><small>" +
+        html.escape(sub) + "</small></a>"
+        for name, sub, url in HOME_TILES
+    )
+    body = (
+        '<div class="bar"><span class="title">★ СОВЕТ-OS // БРАУЗЕР</span><div class="grp"><span>ШЛЮЗ ГОТОВ</span></div></div>'
+        '<div class="home"><h2>Куда отправимся, товарищ?</h2>'
+        '<p class="lead">Введите адрес, название сайта или просто слова для поиска. Полный URL с https:// не нужен.</p>'
+        '<form class="sf" id="sf"><input id="q" type="text" autocomplete="off" spellcheck="false" '
+        'placeholder="например: wikipedia, example.com, рецепт борща" aria-label="Адрес или поиск">'
+        '<select id="eng" aria-label="Поисковая система"><option value="ddg">DuckDuckGo</option>'
+        '<option value="bing">Bing</option><option value="wiki">Wikipedia</option></select>'
+        '<button class="btn" type="submit">ПЕРЕЙТИ</button></form>'
+        '<div class="tiles">' + tiles + "</div>"
+        '<div class="ex">Примеры: <b>wikipedia</b> · <b>wiki Спутник</b> · <b>github.com</b> · <b>погода в Москве</b></div></div>'
+    )
+    script = "var SID=" + json.dumps(safe_sid) + ";" + _HOME_JS
+    return _page("Browser", body, css=_HOME_CSS, script=script)

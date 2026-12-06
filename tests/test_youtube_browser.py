@@ -127,7 +127,8 @@ class YouTubeMetadataTests(unittest.TestCase):
         self.assertIn("const API='/__sos/api/'", html)
         self.assertIn("API+'youtube-search?", html)
         self.assertIn("API+'youtube-channel?", html)
-        self.assertIn('OPEN IN VIEWER', html)
+        self.assertIn('ПРОСМОТРЫ', html)
+        self.assertNotIn('class="thumb" src', html)
         self.assertIn('NO-ADS PLAYER', html)
 
 

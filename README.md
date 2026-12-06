@@ -21,8 +21,11 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
 ## Viewer / browser
 
 - Start each session offline. Enter `connect` in the terminal before using internet features.
-- `browse` opens the browser home page. Enter a URL or plain words in the Viewer address bar;
-  plain words are searched with DuckDuckGo. `open <address or words>` does the same from the terminal.
+- `browse` opens the built-in start page: a search box plus quick tiles. You never need a full URL:
+  site names (`wikipedia`, `github`, `reddit`, `hn`), bare domains (`example.com`), `wiki <topic>`
+  and plain words (searched with DuckDuckGo; the start page also offers Bing and Wikipedia) all work.
+  `browse <anything>` / `open <anything>` in the terminal and the Viewer address bar use the same rules
+  (`resolve_browser_input()` in `FakeOs.py`, mirrored in `static/app.js`).
 - Viewer includes back, forward, reload and open-in-new-tab controls. The built-in proxy supports
   normal links, relative assets, many fetch/XHR requests, redirects and a session-scoped upstream
   cookie jar. `disconnect` blocks further proxied browsing and clears the active Viewer page.
@@ -31,8 +34,10 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
 
 ## YouTube
 
-- Type `yt` to open the channel directory in VIEWER. Search for channels, select one, and browse
-  its video list with upload dates and view counts. Select a video to play it inside VIEWER.
+- Type `yt` to see a list of channel names in VIEWER (edit `FEATURED_CHANNELS` in `youtube_browser.py`
+  to change them). Click a channel to get its video list with upload dates and view counts, then click a
+  video to play it inside VIEWER. `yt <name>` opens a listed channel directly or searches for any other
+  channel by name; the search box on the page does the same.
 - YouTube watch / youtu.be / shorts / playlists and Vimeo/direct video links are also supported.
 - Channel lookup uses the maintained `yt-dlp` channel-filter extractor first, then groups ordinary video-search hits by channel ID if YouTube ignores the channel filter. It then tries the configured YouTube Data API / Invidious / YouTube page fallbacks. Video lookup uses `yt-dlp`, the configured Data API, Invidious, YouTube page data and RSS as fallbacks. YouTube can still rate-limit automated requests.
 - YouTube playback opens a public Invidious player first and includes a direct `NO-ADS LINK`; the official YouTube player is an explicitly-labelled fallback where ads may appear. Public frontends can still be temporarily unavailable.
@@ -43,7 +48,7 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
 Type `help` in the terminal. Commands include:
 
 `sysinfo ps uptime whoami date about history lock clear` · `ls pwd cd cat echo` ·
-`browse` `open <address or words>` `yt` `neal` `bookmarks` `connect` `disconnect` ·
+`browse [anything]` `open <anything>` `yt [name]` `neal` `bookmarks` `connect` `disconnect` ·
 `crt [on|off]` `viewerfx [on|off]` `theme green|amber|ice` `horny` ·
 `calc` `roll 2d6` `fortune`.
 

@@ -529,12 +529,17 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
                 "GOOGLE SIGN-IN OPENS OUTSIDE VIEWER",
                 "Google account and CAPTCHA pages cannot be safely proxied or embedded. Open the genuine Google page in a separate browser tab; this avoids the invalid-domain reCAPTCHA error.",
                 url))
+        if (parsed_url.hostname or "").lower() == "home.sovietos":      # built-in browser start page
+            if not os_inst.connected:
+                return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Введите connect в терминале."))
+            return self._send(200, players.render_browser_home(sid))
         youtube_host = (parsed_url.hostname or "").lower()
         if (youtube_host == "youtube.com" or youtube_host.endswith(".youtube.com")) and urllib.parse.parse_qs(parsed_url.query).get("sos_channels") == ["1"]:
             if not os_inst.connected:
                 return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Введите connect в терминале."))
-            initial_channel = urllib.parse.parse_qs(parsed_url.query).get("channel", [""])[0]
-            return self._send(200, youtube_browser.page(sid, initial_channel))
+            yt_qs = urllib.parse.parse_qs(parsed_url.query)
+            return self._send(200, youtube_browser.page(
+                sid, yt_qs.get("channel", [""])[0], yt_qs.get("q", [""])[0]))
 
         # videos & special readers
         if players.is_direct_video_url(url) and not url.lower().split("?")[0].endswith(".m3u8"):

@@ -16,6 +16,22 @@ UA = (
 _CACHE = {}
 _CACHE_TTL = 90
 
+# Channel names shown straight away by the `yt` command. Edit freely: {"title": name, "id": "UC..."}.
+FEATURED_CHANNELS = [
+    {"title": "Veritasium", "id": "UCHnyfMqiRRG1u-2MsSQLbXA"},
+    {"title": "Kurzgesagt – In a Nutshell", "id": "UCsXVk37bltHxD1rDPwtNM8Q"},
+    {"title": "Vsauce", "id": "UC6nSFpj9HTCZ5t-N3Rm3-HA"},
+    {"title": "Numberphile", "id": "UCoxcjq-8xIDTYp3uz647V5A"},
+    {"title": "Computerphile", "id": "UC9-y-6csu5WGm29I7JiwpnA"},
+    {"title": "Tom Scott", "id": "UCBa659QWEk1AI4Tg--mrJ2A"},
+    {"title": "3Blue1Brown", "id": "UCYO_jab_esuFRV4b17AJtAw"},
+    {"title": "Linus Tech Tips", "id": "UCXuqSBlHAE6Xw-yeJA0Tunw"},
+    {"title": "Marques Brownlee", "id": "UCBJycsmduvYEL83R_U4JriQ"},
+    {"title": "Fireship", "id": "UCsBjURrPoezykLs9EqgamOA"},
+    {"title": "NASA", "id": "UCLA_DiR1FfKNvjuUpBHmylQ"},
+    {"title": "Mark Rober", "id": "UCY1kMZp36IQSyNx_9h4mpCg"},
+]
+
 
 # Public instances listed by the Invidious project documentation. Their uptime and
 # YouTube backend access can vary, so every request has a short timeout and fallback.
@@ -1033,10 +1049,12 @@ def channel_videos(channel_id):
         raise RuntimeError('Could not load this channel right now. Try again later. ({})'.format(page_error))
     return _put_cache(cache_key, {'channel': name, 'videos': videos}, 90)
 
-def page(sid, initial_channel=None):
+def page(sid, initial_channel=None, initial_query=None):
     sid_json = json.dumps(sid)
     safe_channel = initial_channel if re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', initial_channel or '') else ""
     initial_channel_json = json.dumps(safe_channel)
+    initial_query_json = json.dumps((initial_query or '').strip()[:100]).replace('<', '\\u003c')
+    featured_json = json.dumps(FEATURED_CHANNELS, ensure_ascii=False).replace('<', '\\u003c')
     document = r'''<!doctype html>
 <html lang="en">
 <head>
@@ -1057,18 +1075,37 @@ body{padding:14px}button,input{font:inherit}.shell{max-width:1180px;margin:0 aut
 .video{display:flex;gap:13px;align-items:flex-start;padding:11px 10px;border:1px solid var(--line);border-top:0;background:#061008;cursor:pointer;min-width:0}.video:hover,.video:focus{background:#0d2112;border-color:var(--green);outline:none}.thumb{width:172px;aspect-ratio:16/9;object-fit:cover;flex:0 0 172px;border:1px solid var(--line);background:#102916}.video-info{min-width:0;flex:1}.video-title{font-weight:bold;color:var(--soft);font-size:13px;line-height:1.45;margin:1px 0 9px;overflow-wrap:anywhere}.video-meta{color:var(--muted);display:flex;gap:14px;flex-wrap:wrap;font-size:11px}.video-meta span{white-space:nowrap}.video-open{font-size:10px;color:var(--dim);margin-top:8px;letter-spacing:.7px}
 .empty{border:1px dashed var(--line);padding:22px;text-align:center;color:var(--muted);line-height:1.6}.footer{border-top:1px solid var(--line);padding:8px 14px;color:#527a59;font-size:10px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#040b05}
 @media(max-width:600px){body{padding:0}.shell{min-height:100vh;border-left:0;border-right:0}.top{padding:10px}.toolbar,.content{padding:11px}.search{flex-direction:column}.search .btn{width:100%}.channel{gap:9px;padding:9px}.avatar{width:48px;height:48px;flex-basis:48px}.thumb{width:116px;flex-basis:116px}.video{gap:9px;padding:9px}.video-title{font-size:12px}.video-meta{gap:7px;line-height:1.5}.arrow{display:none}}
+/* list-of-names style */
+.list{border-top:1px solid var(--line)}
+.channel{gap:0;padding:0;align-items:stretch;border:0;border-bottom:1px solid #123a1a;background:transparent}
+.channel:hover,.channel:focus{background:#0d2112;outline:none}
+.channel .details{display:flex;align-items:baseline;gap:14px;padding:10px 12px}
+.c-num{color:var(--dim);font-size:11px;min-width:22px}
+.channel .name{margin:0;font-size:15px;font-weight:normal;color:var(--soft)}
+.channel .meta{margin:0 0 0 auto;font-size:11px;color:var(--dim)}
+.channel:hover .name,.channel:focus .name{color:var(--green);text-shadow:0 0 6px rgba(74,246,102,.5)}
+.channel .arrow{padding:0 12px;align-self:center;opacity:0}.channel:hover .arrow,.channel:focus .arrow{opacity:1}
+.video,.video-head{display:grid;grid-template-columns:34px minmax(0,1fr) 108px 112px;gap:12px;align-items:baseline;padding:9px 12px;border:0;border-bottom:1px solid #123a1a;background:transparent}
+.video{cursor:pointer}.video:hover,.video:focus{background:#0d2112;outline:none}
+.video-head{color:var(--dim);font-size:10px;letter-spacing:1.4px;border-bottom:1px solid var(--line);cursor:default}
+.v-num{color:var(--dim);font-size:11px}
+.video-title{margin:0;font-weight:normal;font-size:13px;line-height:1.4;color:var(--soft);overflow-wrap:anywhere}
+.video:hover .video-title,.video:focus .video-title{color:var(--green);text-shadow:0 0 6px rgba(74,246,102,.5)}
+.v-date,.v-views{font-size:12px;color:var(--muted);white-space:nowrap}.v-views{text-align:right}
+.video-head .v-title,.video-head .v-date,.video-head .v-views{font-size:10px;color:var(--dim)}
+@media(max-width:600px){.video,.video-head{grid-template-columns:26px minmax(0,1fr) auto;row-gap:2px}.video-title{grid-column:2/4}.v-date{grid-column:2}.v-views{grid-column:3}.video-head .v-title{grid-column:2/4}.video-head .v-date,.video-head .v-views{display:none}}
 </style>
 </head>
 <body>
 <div class="shell">
 <header class="top"><div class="brand"><span class="star">★</span> СОВЕТ-OS <span style="color:var(--dim)">// YOUTUBE DIRECTORY</span></div><div class="status">NETD / CHANNEL INDEX / NO-ADS PLAYER</div></header>
-<section class="toolbar"><div class="eyebrow">ВНЕШНИЙ ИНФОРМАЦИОННЫЙ ШЛЮЗ · YT-01</div><h1 id="page-title">Поиск каналов YouTube</h1><div class="subtitle">Найдите канал, выберите его и просмотрите список опубликованных видео с датами и просмотрами.</div>
+<section class="toolbar"><div class="eyebrow">ВНЕШНИЙ ИНФОРМАЦИОННЫЙ ШЛЮЗ · YT-01</div><h1 id="page-title">Каналы YouTube</h1><div class="subtitle">Выберите канал — откроется список его видео. Нет нужного канала? Найдите его по названию.</div>
 <form class="search" id="search-form"><input id="query" type="search" placeholder="Название канала или автора…" autocomplete="off" aria-label="Поиск YouTube каналов"><button class="btn" type="submit">⌕ ПОИСК КАНАЛОВ</button></form></section>
-<main class="content"><div class="content-head"><div id="status" class="message">ГОТОВ К ПОИСКУ. Введите название канала.</div><div id="count" class="count"></div></div><div id="results" class="list"></div></main>
+<main class="content"><div class="content-head"><div id="status" class="message">Загрузка списка каналов…</div><div id="count" class="count"></div></div><div id="results" class="list"></div></main>
 <footer class="footer"><span>СОВЕТ-OS // БЭСМ-1986 WORKSTATION</span><span>CHANNEL DATA VIA PUBLIC FRONTENDS · VIDEO LINKS VIA INVIDIOUS</span></footer>
 </div>
 <script>
-const SID=__SID__;const INITIAL_CHANNEL=__INITIAL_CHANNEL__;const API='/__sos/api/';const $=id=>document.getElementById(id);let lastQuery='';
+const SID=__SID__;const INITIAL_CHANNEL=__INITIAL_CHANNEL__;const INITIAL_QUERY=__INITIAL_QUERY__;const FEATURED=__FEATURED__;const API='/__sos/api/';const $=id=>document.getElementById(id);let lastQuery='';
 function esc(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function setStatus(message,error=false){$('status').textContent=message;$('status').className=error?'message error':'message'}
 function setViewerRoute(channelId){
@@ -1078,12 +1115,14 @@ function setViewerRoute(channelId){
  try{parent.postMessage({type:'sos-viewer-navigation',url:query},location.origin)}catch(e){}
 }
 async function request(path){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),75000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store',credentials:'same-origin'});const d=await r.json().catch(()=>({error:'Invalid response from server'}));if(!r.ok)throw new Error(d.error||'Request failed ('+r.status+')');return d}catch(err){if(err&&err.name==='AbortError')throw new Error('YouTube is taking too long to respond. Check the server logs for [YT] errors, then retry.');throw err}finally{clearTimeout(timer)}}
-$('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;lastQuery=q;setViewerRoute('');$('page-title').textContent='Поиск каналов YouTube';$('results').className='list';$('results').innerHTML='';$('count').textContent='';setStatus('ПОИСК КАНАЛОВ…');try{const d=await request(API+'youtube-search?q='+encodeURIComponent(q)+'&sid='+encodeURIComponent(SID));const channels=d.channels||[];$('count').textContent=channels.length+' CHANNELS';setStatus(channels.length?'Найдены каналы. Выберите канал для просмотра видео.':'Каналы не найдены. Попробуйте другое название.');$('results').innerHTML=channels.map(c=>`<div class="channel" role="button" tabindex="0" aria-label="Open ${esc(c.title)}" data-id="${esc(c.id)}"><img class="avatar" src="${esc(c.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="details"><div class="name">${esc(c.title)}</div><div class="meta"><span>${esc(c.handle||'YOUTUBE CHANNEL')}</span><span>${esc(c.subscribers||'')}</span></div><div class="description">${esc(c.description).slice(0,180)}</div></div><span class="arrow">›</span></div>`).join('')||'<div class="empty">Каналы не найдены.<br>Проверьте запрос и попробуйте ещё раз.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось получить результаты.<br>'+esc(err.message)+'<br><button class="btn secondary" type="button" id="retry-search">ПОВТОРИТЬ</button></div>';const retry=$('retry-search');if(retry)retry.addEventListener('click',()=>$('search-form').requestSubmit())}});
-async function openChannel(id, options={}){if(options.remember!==false)setViewerRoute(id);setStatus('ЗАГРУЗКА СПИСКА ВИДЕО…');$('results').innerHTML='';$('count').textContent='';try{const d=await request(API+'youtube-channel?id='+encodeURIComponent(id)+'&sid='+encodeURIComponent(SID));const videos=d.videos||[];$('page-title').textContent=d.channel||'YouTube channel';$('count').textContent=videos.length+' VIDEOS';$('status').innerHTML='<button class="btn secondary" id="back-search" type="button">← НАЗАД К ПОИСКУ</button>';$('back-search').addEventListener('click',()=>{setViewerRoute('');$('query').value=lastQuery;$('search-form').requestSubmit()});$('results').className='list';$('results').innerHTML=videos.map(v=>`<div class="video" role="link" tabindex="0" data-url="${esc(v.url)}"><img class="thumb" src="${esc(v.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div class="video-info"><div class="video-title">${esc(v.title)}</div><div class="video-meta"><span>◷ ${esc(v.date)}</span><span>◉ ${esc(v.views)}</span></div><div class="video-open">▶ OPEN IN VIEWER</div></div></div>`).join('')||'<div class="empty">Для этого канала видео не найдены.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось загрузить видео канала.<br>'+esc(err.message)+'<br><button class="btn secondary" type="button" id="retry-channel">ПОВТОРИТЬ</button></div>';const retry=$('retry-channel');if(retry)retry.addEventListener('click',()=>openChannel(id,{remember:false}))}}
+$('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q){lastQuery='';showFeatured();return}lastQuery=q;setViewerRoute('');$('page-title').textContent='Поиск каналов YouTube';$('results').className='list';$('results').innerHTML='';$('count').textContent='';setStatus('ПОИСК КАНАЛОВ…');try{const d=await request(API+'youtube-search?q='+encodeURIComponent(q)+'&sid='+encodeURIComponent(SID));const channels=d.channels||[];$('count').textContent=channels.length+' CHANNELS';setStatus(channels.length?'Найдены каналы. Выберите канал для просмотра видео.':'Каналы не найдены. Попробуйте другое название.');$('results').innerHTML=channels.map((c,i)=>`<div class="channel" role="button" tabindex="0" aria-label="Open ${esc(c.title)}" data-id="${esc(c.id)}"><div class="details"><span class="c-num">${String(i+1).padStart(2,'0')}</span><div class="name">${esc(c.title)}</div><div class="meta">${esc(c.handle||'')}</div></div><span class="arrow">›</span></div>`).join('')||'<div class="empty">Каналы не найдены.<br>Проверьте запрос и попробуйте ещё раз.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось получить результаты.<br>'+esc(err.message)+'<br><button class="btn secondary" type="button" id="retry-search">ПОВТОРИТЬ</button></div>';const retry=$('retry-search');if(retry)retry.addEventListener('click',()=>$('search-form').requestSubmit())}});
+function showFeatured(remember=true){if(remember)setViewerRoute('');$('page-title').textContent='Каналы YouTube';$('count').textContent=FEATURED.length+' CHANNELS';setStatus('Выберите канал, чтобы увидеть список его видео.');$('results').className='list';$('results').innerHTML=FEATURED.map((c,i)=>`<div class="channel" role="button" tabindex="0" aria-label="Open ${esc(c.title)}" data-id="${esc(c.id)}"><div class="details"><span class="c-num">${String(i+1).padStart(2,'0')}</span><div class="name">${esc(c.title)}</div></div><span class="arrow">›</span></div>`).join('')}
+async function openChannel(id, options={}){if(options.remember!==false)setViewerRoute(id);setStatus('ЗАГРУЗКА СПИСКА ВИДЕО…');$('results').innerHTML='';$('count').textContent='';try{const d=await request(API+'youtube-channel?id='+encodeURIComponent(id)+'&sid='+encodeURIComponent(SID));const videos=d.videos||[];$('page-title').textContent=d.channel||'YouTube channel';$('count').textContent=videos.length+' VIDEOS';$('status').innerHTML='<button class="btn secondary" id="back-search" type="button">← К СПИСКУ КАНАЛОВ</button>';$('back-search').addEventListener('click',()=>{setViewerRoute('');if(lastQuery){$('query').value=lastQuery;$('search-form').requestSubmit()}else showFeatured(false)});$('results').className='list';$('results').innerHTML=(videos.length?'<div class="video-head"><span></span><span class="v-title">НАЗВАНИЕ</span><span class="v-date">ДАТА</span><span class="v-views">ПРОСМОТРЫ</span></div>':'')+videos.map((v,i)=>`<div class="video" role="link" tabindex="0" data-url="${esc(v.url)}"><span class="v-num">${String(i+1).padStart(2,'0')}</span><span class="video-title">${esc(v.title)}</span><span class="v-date">${esc(v.date)}</span><span class="v-views">${esc(v.views)}</span></div>`).join('')||'<div class="empty">Для этого канала видео не найдены.</div>';}catch(err){setStatus(err.message,true);$('results').innerHTML='<div class="empty">Не удалось загрузить видео канала.<br>'+esc(err.message)+'<br><button class="btn secondary" type="button" id="retry-channel">ПОВТОРИТЬ</button></div>';const retry=$('retry-channel');if(retry)retry.addEventListener('click',()=>openChannel(id,{remember:false}))}}
 function activate(el){if(el.classList.contains('channel'))openChannel(el.dataset.id);else if(el.classList.contains('video'))location.href='/__sos/api/proxy?sid='+encodeURIComponent(SID)+'&entry=1&url='+encodeURIComponent(el.dataset.url)}
 $('results').addEventListener('click',e=>{const el=e.target.closest('.channel,.video');if(el)activate(el)});$('results').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const el=e.target.closest('.channel,.video');if(el){e.preventDefault();activate(el)}}});
-if(INITIAL_CHANNEL)openChannel(INITIAL_CHANNEL,{remember:false});
+if(INITIAL_CHANNEL)openChannel(INITIAL_CHANNEL,{remember:false});else if(INITIAL_QUERY){$('query').value=INITIAL_QUERY;$('search-form').requestSubmit()}else showFeatured(false);
 </script>
 </body>
 </html>'''
-    return document.replace('__SID__', sid_json).replace('__INITIAL_CHANNEL__', initial_channel_json)
+    return (document.replace('__SID__', sid_json).replace('__INITIAL_CHANNEL__', initial_channel_json)
+            .replace('__INITIAL_QUERY__', initial_query_json).replace('__FEATURED__', featured_json))

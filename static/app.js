@@ -341,21 +341,35 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentViewerUrl = "";
   let viewerHistory = [];
   let viewerHistoryIndex = -1;
+  const HOME_URL = "https://home.sovietos/";
+  const YT_DIRECTORY = "https://www.youtube.com/?sos_channels=1";
   const browserAliases = {
-    youtube: "https://www.youtube.com/", google: "https://www.google.com/",
-    duckduckgo: "https://duckduckgo.com/", wikipedia: "https://en.wikipedia.org/",
+    home: HOME_URL, youtube: YT_DIRECTORY, yt: YT_DIRECTORY,
+    google: "https://www.google.com/", duckduckgo: "https://duckduckgo.com/", ddg: "https://duckduckgo.com/",
+    wikipedia: "https://en.wikipedia.org/", wiki: "https://en.wikipedia.org/",
+    reddit: "https://old.reddit.com/", github: "https://github.com/",
+    hn: "https://news.ycombinator.com/", hackernews: "https://news.ycombinator.com/",
+    neal: "https://neal.fun/", archive: "https://archive.org/", bbc: "https://www.bbc.com/",
     roblox: "https://www.roblox.com/", minecraft: "https://www.minecraft.net/"
   };
+  // Mirrors resolve_browser_input() in FakeOs.py: no full URL needed.
   function resolveBrowserInput(value) {
     const raw = String(value || "").trim();
     if (!raw) return "";
-    if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) return "https://www.youtube.com/watch?v=" + raw;
+    if (/^https?:\/\/\S+$/i.test(raw)) return raw;
+    // 11-char YouTube video ID, but not an ordinary 11-letter word
+    if (/^[a-zA-Z0-9_-]{11}$/.test(raw) && (/[0-9_-]/.test(raw) || /[A-Z]/.test(raw.slice(1)))) {
+      return "https://www.youtube.com/watch?v=" + raw;
+    }
     if (browserAliases[raw.toLowerCase()]) return browserAliases[raw.toLowerCase()];
-    if (/^https?:\/\//i.test(raw)) return raw;
-    // Treat a dotted hostname (or localhost) as an address; ordinary words become a search.
-    if (/^(localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]|$)/i.test(raw)) return "https://" + raw;
+    const wiki = raw.match(/^(?:wiki|wikipedia)\s+(.+)$/i);
+    if (wiki) return "https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(wiki[1].trim());
+    // A dotted hostname (or localhost) is an address; ordinary words become a search.
+    if (/^(localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$/i.test(raw)) return "https://" + raw;
     return "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(raw);
   }
+  // The built-in start page has no real address, so keep the address bar empty for it.
+  function displayUrl(url) { return /^https:\/\/home\.sovietos\/?$/i.test(url) ? "" : url; }
   function updateViewerNavButtons() {
     if (backBtn) backBtn.disabled = viewerHistoryIndex <= 0;
     if (forwardBtn) forwardBtn.disabled = viewerHistoryIndex < 0 || viewerHistoryIndex >= viewerHistory.length - 1;
@@ -371,7 +385,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function openInViewer(targetUrl, options = {}) {
     const cleanUrl = resolveBrowserInput(targetUrl);
     if (!cleanUrl) return;
-    urlInput.value = cleanUrl;
+    urlInput.value = displayUrl(cleanUrl);
     viewerPlaceholder.classList.add("hidden");
     currentViewerUrl = cleanUrl;
     if (options.remember !== false) rememberViewerUrl(cleanUrl);
@@ -400,7 +414,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (remote) {
         currentViewerUrl = remote;
-        urlInput.value = remote;
+        urlInput.value = displayUrl(remote);
         rememberViewerUrl(remote);
       }
     } catch (e) { /* A page that escaped the proxy cannot expose its address. */ }
@@ -413,7 +427,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const next = new URL(data.url);
       if (next.protocol !== "http:" && next.protocol !== "https:") return;
       currentViewerUrl = next.href;
-      urlInput.value = next.href;
+      urlInput.value = displayUrl(next.href);
       rememberViewerUrl(next.href);
     } catch (e) { /* Ignore malformed messages from embedded pages. */ }
   });
