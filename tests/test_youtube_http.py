@@ -81,6 +81,15 @@ class YouTubeHttpRouteTests(unittest.TestCase):
         self.assertIn('YOUTUBE DIRECTORY', html)
         self.assertIn('youtube-search', html)
 
+    def test_music_search_route_uses_session_and_returns_json(self):
+        sid, _ = self.make_session()
+        expected = {'query': 'kino', 'videos': []}
+        with patch.object(web_app.youtube_browser, 'search_music', return_value=expected) as search:
+            status, payload = self.fetch_json('/__sos/api/youtube-music?' + urllib.parse.urlencode({'sid': sid, 'q': 'kino'}))
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, expected)
+        search.assert_called_once_with('kino')
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

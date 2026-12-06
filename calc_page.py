@@ -7,34 +7,34 @@ import html
 import json
 
 CALC_CSS = """
-.tabs{display:flex;gap:0;background:#071209;border-bottom:1px solid #245c30;flex:none}
-.tab{flex:1;padding:7px 4px;text-align:center;cursor:pointer;font-size:12px;letter-spacing:1px;color:#2fa045;
-  border:0;border-right:1px solid #245c30;background:#071209;font-family:inherit}
-.tab.active{background:#4af666;color:#020503;font-weight:bold}
+.tabs{display:flex;gap:0;background:var(--sos-panel);border-bottom:1px solid var(--sos-line);flex:none}
+.tab{flex:1;padding:7px 4px;text-align:center;cursor:pointer;font-size:12px;letter-spacing:1px;color:var(--sos-dim);
+  border:0;border-right:1px solid var(--sos-line);background:var(--sos-panel);font-family:inherit}
+.tab.active{background:var(--sos-fg);color:var(--sos-bg);font-weight:bold}
 .pane{flex:1;min-height:0;display:none;flex-direction:column}
 .pane.active{display:flex}
 #calc{padding:8px;gap:6px;overflow:auto}
-.disp{background:#000;border:1px solid #245c30;padding:6px 8px}
-#expr{width:100%;background:transparent;border:0;outline:0;color:#4af666;font:inherit;font-size:18px}
-#res{text-align:right;font-size:26px;min-height:34px;color:#8aff9c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#res.err{color:#ff7777;font-size:14px;white-space:normal}
+.disp{background:var(--sos-bg);border:1px solid var(--sos-line);padding:6px 8px}
+#expr{width:100%;background:transparent;border:0;outline:0;color:var(--sos-fg);font:inherit;font-size:18px}
+#res{text-align:right;font-size:26px;min-height:34px;color:var(--sos-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#res.err{color:var(--sos-red);font-size:14px;white-space:normal}
 .keys{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 .keys .btn{padding:9px 0;font-size:14px}
-.keys .op{background:#123a1a}
-.keys .eq{grid-column:span 3;background:#4af666;color:#020503;font-weight:bold}
-#hist{flex:1;min-height:40px;overflow:auto;border:1px solid #1a4223;padding:4px 6px;font-size:12px;color:#2fa045}
-#hist div{cursor:pointer;padding:1px 0}#hist div:hover{color:#8aff9c}
+.keys .op{background:var(--sos-panel)}
+.keys .eq{grid-column:span 3;background:var(--sos-fg);color:var(--sos-bg);font-weight:bold}
+#hist{flex:1;min-height:40px;overflow:auto;border:1px solid var(--sos-line);padding:4px 6px;font-size:12px;color:var(--sos-dim)}
+#hist div{cursor:pointer;padding:1px 0}#hist div:hover{color:var(--sos-soft)}
 #graph{padding:0}
-.gbar{padding:6px 8px;display:flex;flex-direction:column;gap:4px;background:#071209;border-bottom:1px solid #245c30;flex:none}
+.gbar{padding:6px 8px;display:flex;flex-direction:column;gap:4px;background:var(--sos-panel);border-bottom:1px solid var(--sos-line);flex:none}
 .frow{display:flex;align-items:center;gap:6px}
 .frow label{width:34px;font-size:12px}
-.frow input{flex:1;min-width:0;background:#000;border:1px solid #245c30;color:#4af666;font:inherit;font-size:13px;padding:3px 6px;outline:0}
-.frow input.bad{border-color:#ff7777}
+.frow input{flex:1;min-width:0;background:var(--sos-bg);border:1px solid var(--sos-line);color:var(--sos-fg);font:inherit;font-size:13px;padding:3px 6px;outline:0}
+.frow input.bad{border-color:var(--sos-red)}
 .sw{width:10px;height:10px;display:inline-block;flex:none}
 .gbtns{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
-.cv{flex:1;position:relative;min-height:0;background:#000}
+.cv{flex:1;position:relative;min-height:0;background:var(--sos-bg)}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
-#info{font-size:11px;color:#2fa045;padding:3px 8px;background:#071209;border-top:1px solid #245c30;flex:none;min-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#info{font-size:11px;color:var(--sos-dim);padding:3px 8px;background:var(--sos-panel);border-top:1px solid var(--sos-line);flex:none;min-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 """
 
 CALC_JS = r"""
@@ -380,11 +380,12 @@ def render_calculator(mode="calc", funcs=None, expr=""):
         '<button class="btn" id="reset">СБРОС</button>' + _angle_btn("") + "</div></div>"
         '<div class="cv"><canvas id="cv"></canvas></div><div id="info"></div></div>'
     )
+    import players
     return (
         '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<title>Вычислитель</title><style>" + _base_css() + CALC_CSS + "</style></head><body>"
-        + body + "<script>" + cfg_js + CALC_JS + "</script></body></html>"
+        + body + "<script>" + players._THEME_JS + cfg_js + CALC_JS + "</script></body></html>"
     )
 
 

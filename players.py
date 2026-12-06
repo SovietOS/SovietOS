@@ -50,30 +50,43 @@ def is_direct_video_url(url):
 #  shared look
 # --------------------------------------------------------------------------------------
 BASE_CSS = """
+:root{--sos-bg:#020503;--sos-panel:#071209;--sos-line:#245c30;--sos-fg:#4af666;--sos-dim:#2b943d;--sos-soft:#8aff9c;--sos-red:#ff7777}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;width:100%;height:100%;background:#020503;color:#4af666;
+html,body{margin:0;padding:0;width:100%;height:100%;background:var(--sos-bg);color:var(--sos-fg);
   font-family:'Courier New',monospace;display:flex;flex-direction:column;overflow:hidden}
-.bar{background:#071209;border-bottom:1px solid #245c30;padding:5px 10px;font-size:12px;
+.bar{background:var(--sos-panel);border-bottom:1px solid var(--sos-line);padding:5px 10px;font-size:12px;
   display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;flex:none}
 .bar .title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
 .grp{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-.btn,select{background:#0b2410;border:1px solid #245c30;color:#4af666;font:inherit;font-size:11px;
+.btn,select{background:var(--sos-panel);border:1px solid var(--sos-line);color:var(--sos-fg);font:inherit;font-size:11px;
   padding:3px 8px;cursor:pointer;border-radius:0}
-.btn:hover,.btn.active,select:hover{background:#4af666;color:#020503;font-weight:bold}
-.btn:focus-visible,select:focus-visible{outline:2px solid #8aff9c;outline-offset:1px}
-.stage{flex:1;position:relative;background:#000;min-height:0}
+.btn:hover,.btn.active,select:hover{background:var(--sos-fg);color:var(--sos-bg);font-weight:bold}
+.btn:focus-visible,select:focus-visible{outline:2px solid var(--sos-soft);outline-offset:1px}
+.stage{flex:1;position:relative;background:var(--sos-bg);min-height:0}
 .stage>iframe,.stage>video{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;outline:none}
 .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:10px;text-align:center;padding:20px;background:rgba(2,5,3,.88);z-index:5;transition:opacity .25s}
 .overlay.hidden{opacity:0;pointer-events:none}
-.overlay.err{color:#ff7777}
-.spin{width:34px;height:34px;border:3px solid #1a4223;border-top-color:#4af666;border-radius:50%;
+.overlay.err{color:var(--sos-red)}
+.spin{width:34px;height:34px;border:3px solid var(--sos-line);border-top-color:var(--sos-fg);border-radius:50%;
   animation:sp .9s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-.hint{font-size:11px;color:#2fa045;max-width:420px;line-height:1.5}
+.hint{font-size:11px;color:var(--sos-dim);max-width:420px;line-height:1.5}
+.audio-help{padding:5px 10px;background:var(--sos-panel);border-bottom:1px solid var(--sos-line);color:var(--sos-dim);font-size:11px;line-height:1.45}
 .scan{pointer-events:none;position:absolute;inset:0;z-index:6;
   background:linear-gradient(rgba(0,0,0,0) 50%,rgba(0,20,5,.12) 50%);background-size:100% 3px}
+body[data-theme="amber"]{--sos-bg:#0a0702;--sos-panel:#120d04;--sos-line:#6b4a12;--sos-fg:#ffb000;--sos-dim:#b37b00;--sos-soft:#ffd36b}
+body[data-theme="ice"]{--sos-bg:#02070c;--sos-panel:#06121b;--sos-line:#1f5a7a;--sos-fg:#6fd8ff;--sos-dim:#3d9fc7;--sos-soft:#b6edff}
+body.horny-mode{--sos-bg:#120409;--sos-panel:#1c0710;--sos-line:#8c2a55;--sos-fg:#ff3399;--sos-dim:#b3246b;--sos-soft:#ff99cc}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+"""
+
+_THEME_JS = r"""
+(function(){
+function apply(d){if(!d)return;var t=['green','amber','ice'].indexOf(d.theme)>=0?d.theme:'green';document.body.setAttribute('data-theme',t);document.body.classList.toggle('horny-mode',!!d.horny_mode)}
+window.addEventListener('message',function(e){if(e.origin===location.origin&&e.data&&e.data.type==='sos-viewer-theme')apply(e.data)});
+try{parent.postMessage({type:'sos-viewer-ready'},location.origin)}catch(e){}
+})();
 """
 
 
@@ -83,7 +96,7 @@ def _page(title, body, css="", script=""):
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="referrer" content="origin">'
         "<title>" + html.escape(title) + "</title><style>" + BASE_CSS + css + "</style></head><body>"
-        + body + "<script>" + script + "</script></body></html>"
+        + body + "<script>" + _THEME_JS + script + "</script></body></html>"
     )
 
 
@@ -178,7 +191,7 @@ load(0);
 """
 
 
-def _embed_page(title, label, sources, external_url, no_ads_url=None):
+def _embed_page(title, label, sources, external_url, no_ads_url=None, note=None):
     """sources: list of (button_label, embed_url)."""
     btns = "".join(
         '<button class="btn ch" data-src="' + html.escape(u, quote=True) + '">' + html.escape(l) + "</button>"
@@ -195,11 +208,12 @@ def _embed_page(title, label, sources, external_url, no_ads_url=None):
         (('<a class="btn" style="text-decoration:none" href="' + html.escape(no_ads_url, quote=True) +
           '" target="_blank" rel="noopener noreferrer">↗ NO-ADS LINK</a>') if no_ads_url else '') +
         '</div></div>'
+        + ('<div class="audio-help">' + html.escape(note) + '</div>' if note else '') +
         '<div class="stage" id="stage"><iframe id="fr" title="Video" referrerpolicy="origin" '
         'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" '
         'allowfullscreen></iframe>'
         '<div class="overlay" id="ov"><div class="spin"></div><div id="msg">ЗАГРУЗКА…</div>'
-        '<div class="hint" id="hint"></div></div><div class="scan"></div></div>'
+        '<div class="hint" id="hint">Если звук переведён: ⚙ → Audio track / Дорожка аудио → Original / Оригинал. Автовыбор дорожки через embed API не поддерживается.</div></div><div class="scan"></div></div>'
     )
     return _page(title, body, script=_EMBED_JS)
 
@@ -225,11 +239,33 @@ def render_youtube_player(info):
         extra += "&list=" + urllib.parse.quote(plist)
 
     sources = []
+    try:
+        # Prefer community frontends: they usually play the original upload without
+        # YouTube's auto-dub preference and do not insert YouTube's ad player.
+        from youtube_browser import get_instance_bases
+        for base in get_instance_bases()[:5]:
+            if not isinstance(base, str) or not base.startswith('https://'):
+                continue
+            if vid:
+                embed_url = base.rstrip('/') + '/embed/' + vid + '?autoplay=1&local=1&hl=en-US'
+            else:
+                embed_url = base.rstrip('/') + '/embed/videoseries?list=' + urllib.parse.quote(plist) + '&hl=en-US'
+            sources.append(("ALT PLAYER / " + urllib.parse.urlparse(base).hostname, embed_url))
+    except Exception:
+        pass
+    # The official embed is a fallback. cc_load_policy=0 prevents captions being
+    # switched on automatically; YouTube account-level audio dubbing cannot be
+    # controlled by an embed URL parameter.
     sources += [
-        ("YOUTUBE (ADS POSSIBLE)", "https://www.youtube-nocookie.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0" + extra),
-        ("YOUTUBE DIRECT", "https://www.youtube.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0" + extra),
+        ("YOUTUBE (ADS POSSIBLE)", "https://www.youtube-nocookie.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0&cc_load_policy=0&hl=en&iv_load_policy=3" + extra),
+        ("YOUTUBE DIRECT", "https://www.youtube.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0&cc_load_policy=0&hl=en&iv_load_policy=3" + extra),
     ]
-    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext)
+    no_ads = ''
+    if sources:
+        first_host = (urllib.parse.urlparse(sources[0][1]).hostname or '').lower()
+        if first_host and 'youtube' not in first_host:
+            no_ads = sources[0][1].split('?')[0]
+    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext, no_ads, 'ORIGINAL AUDIO: If a translated voice is playing, open player settings → Audio track → Original (when available). FakeOS cannot force audio-track selection through the embed API.')
 
 
 def render_vimeo_player(vimeo_id):
@@ -270,20 +306,20 @@ HOME_TILES = (
 
 _HOME_CSS = """
 .home{flex:1;overflow:auto;padding:22px;max-width:900px;width:100%;margin:0 auto}
-.home h2{margin:6px 0 6px;font-size:20px;color:#8aff9c}
-.home .lead{color:#2fa045;font-size:12px;line-height:1.6;margin:0 0 14px}
+.home h2{margin:6px 0 6px;font-size:20px;color:var(--sos-soft)}
+.home .lead{color:var(--sos-dim);font-size:12px;line-height:1.6;margin:0 0 14px}
 .sf{display:flex;gap:6px;flex-wrap:wrap}
-.sf input{flex:1;min-width:180px;background:#020703;border:1px solid #245c30;color:#8aff9c;padding:11px 12px;
+.sf input{flex:1;min-width:180px;background:var(--sos-bg);border:1px solid var(--sos-line);color:var(--sos-soft);padding:11px 12px;
   font:inherit;font-size:14px;outline:none}
-.sf input:focus{border-color:#4af666}
+.sf input:focus{border-color:var(--sos-fg)}
 .sf select{padding:0 8px}
 .sf .btn{padding:0 16px;font-size:12px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:20px}
-.tile{display:flex;flex-direction:column;gap:3px;padding:12px;border:1px solid #1a4223;background:#050e07;
-  color:#4af666;text-decoration:none}
-.tile:hover,.tile:focus-visible{background:#0b2410;border-color:#4af666;outline:none}
-.tile small{color:#2fa045;font-size:11px}
-.ex{margin-top:16px;color:#2fa045;font-size:11px;line-height:1.7}
+.tile{display:flex;flex-direction:column;gap:3px;padding:12px;border:1px solid var(--sos-line);background:var(--sos-bg);
+  color:var(--sos-fg);text-decoration:none}
+.tile:hover,.tile:focus-visible{background:var(--sos-panel);border-color:var(--sos-fg);outline:none}
+.tile small{color:var(--sos-dim);font-size:11px}
+.ex{margin-top:16px;color:var(--sos-dim);font-size:11px;line-height:1.7}
 """
 
 _HOME_JS = r"""
@@ -319,7 +355,7 @@ document.getElementById("q").focus();
 """
 
 
-def render_browser_home(sid):
+def render_browser_home(sid, language="rus"):
     safe_sid = re.sub(r"[^A-Za-z0-9_-]", "", sid or "")
     tiles = "".join(
         '<a class="tile" data-url="' + html.escape(url, quote=True) + '" href="/__sos/api/proxy?sid=' + safe_sid +
@@ -327,17 +363,31 @@ def render_browser_home(sid):
         html.escape(sub) + "</small></a>"
         for name, sub, url in HOME_TILES
     )
-    body = (
-        '<div class="bar"><span class="title">★ СОВЕТ-OS // БРАУЗЕР</span><div class="grp"><span>ШЛЮЗ ГОТОВ</span></div></div>'
-        '<div class="home"><h2>Куда отправимся, товарищ?</h2>'
-        '<p class="lead">Введите адрес, название сайта или просто слова для поиска. Полный URL с https:// не нужен.</p>'
-        '<form class="sf" id="sf"><input id="q" type="text" autocomplete="off" spellcheck="false" '
-        'placeholder="например: wikipedia, example.com, рецепт борща" aria-label="Адрес или поиск">'
-        '<select id="eng" aria-label="Поисковая система"><option value="ddg">DuckDuckGo</option>'
-        '<option value="bing">Bing</option><option value="wiki">Wikipedia</option></select>'
-        '<button class="btn" type="submit">ПЕРЕЙТИ</button></form>'
-        '<div class="tiles">' + tiles + "</div>"
-        '<div class="ex">Примеры: <b>wikipedia</b> · <b>wiki Спутник</b> · <b>github.com</b> · <b>погода в Москве</b></div></div>'
-    )
+    if language == "eng":
+        body = (
+            '<div class="bar"><span class="title">★ SOVIET-OS // BROWSER</span><div class="grp"><span>GATEWAY READY</span></div></div>'
+            '<div class="home"><h2>Where shall we go, comrade?</h2>'
+            '<p class="lead">Enter an address, site name or search words. You do not need to type https://.</p>'
+            '<form class="sf" id="sf"><input id="q" type="text" autocomplete="off" spellcheck="false" '
+            'placeholder="for example: wikipedia, example.com, borscht recipe" aria-label="Address or search">'
+            '<select id="eng" aria-label="Search engine"><option value="ddg">DuckDuckGo</option>'
+            '<option value="bing">Bing</option><option value="wiki">Wikipedia</option></select>'
+            '<button class="btn" type="submit">GO</button></form>'
+            '<div class="tiles">' + tiles + "</div>"
+            '<div class="ex">Examples: <b>wikipedia</b> · <b>wiki Sputnik</b> · <b>github.com</b> · <b>weather in Moscow</b></div></div>'
+        )
+    else:
+        body = (
+            '<div class="bar"><span class="title">★ СОВЕТ-OS // БРАУЗЕР</span><div class="grp"><span>ШЛЮЗ ГОТОВ</span></div></div>'
+            '<div class="home"><h2>Куда отправимся, товарищ?</h2>'
+            '<p class="lead">Введите адрес, название сайта или просто слова для поиска. Полный URL с https:// не нужен.</p>'
+            '<form class="sf" id="sf"><input id="q" type="text" autocomplete="off" spellcheck="false" '
+            'placeholder="например: wikipedia, example.com, рецепт борща" aria-label="Адрес или поиск">'
+            '<select id="eng" aria-label="Поисковая система"><option value="ddg">DuckDuckGo</option>'
+            '<option value="bing">Bing</option><option value="wiki">Wikipedia</option></select>'
+            '<button class="btn" type="submit">ПЕРЕЙТИ</button></form>'
+            '<div class="tiles">' + tiles + "</div>"
+            '<div class="ex">Примеры: <b>wikipedia</b> · <b>wiki Спутник</b> · <b>github.com</b> · <b>погода в Москве</b></div></div>'
+        )
     script = "var SID=" + json.dumps(safe_sid) + ";" + _HOME_JS
     return _page("Browser", body, css=_HOME_CSS, script=script)

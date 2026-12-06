@@ -10,6 +10,14 @@
   --phosphor-dim: #2b943d;
   --phosphor-glow: rgba(74, 246, 102, 0.22);
   --danger: #ff4d4d;
+  --viewer-toolbar-bg: #040c06;
+  --viewer-input-bg: #020603;
+  --viewer-stage-bg: #020503;
+  --viewer-button-bg: #0b2410;
+  --viewer-panel-head-bg: #0b1f0f;
+  --terminal-bg: #030904;
+  --scrollbar-track: #030804;
+  --scrollbar-thumb: #1d4d27;
 }
 
 html, body {
@@ -29,14 +37,14 @@ html, body {
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #030804;
+  background: var(--scrollbar-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1d4d27;
+  background: var(--scrollbar-thumb);
   border: 1px solid #2d753c;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2d753c;
+  background: color-mix(in srgb, var(--phosphor) 55%, #071209);
 }
 
 /* CRT Effects */
@@ -65,7 +73,7 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: 8000;
-  background: radial-gradient(circle at center, #08180b 0%, #020503 100%);
+  background: radial-gradient(circle at center, var(--panel-bg) 0%, var(--bg-dark) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -77,7 +85,7 @@ html, body {
 
 .lock-box {
   border: 2px solid var(--phosphor);
-  background: #050e07;
+  background: var(--panel-bg);
   padding: 32px 36px;
   width: 92%;
   max-width: 440px;
@@ -110,7 +118,7 @@ html, body {
 
 .lock-form input {
   flex: 1;
-  background: #020703;
+  background: var(--viewer-input-bg);
   border: 1px solid var(--phosphor);
   color: var(--phosphor);
   padding: 10px 12px;
@@ -131,7 +139,7 @@ html, body {
 
 .lock-form button:hover {
   background: var(--phosphor);
-  color: #030804;
+  color: var(--bg-dark);
 }
 
 .lock-error {
@@ -211,7 +219,7 @@ html, body {
   width: 68px;
   height: 10px;
   border: 1px solid var(--border-green);
-  background: #020703;
+  background: var(--viewer-input-bg);
   padding: 1px;
 }
 
@@ -222,7 +230,7 @@ html, body {
 }
 
 .crt-btn, .mini-btn, .preset-btn {
-  background: #0b2410;
+  background: var(--viewer-button-bg);
   border: 1px solid var(--border-green);
   color: var(--phosphor);
   font-family: inherit;
@@ -233,7 +241,7 @@ html, body {
 
 .crt-btn:hover, .mini-btn:hover, .preset-btn:hover {
   background: var(--phosphor);
-  color: #030804;
+  color: var(--bg-dark);
 }
 
 /* Split Panels */
@@ -265,7 +273,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #0b1f0f;
+  background: var(--viewer-panel-head-bg);
   border-bottom: 1px solid var(--border-green);
   padding: 6px 10px;
   font-size: 13px;
@@ -302,7 +310,7 @@ html, body {
   align-items: center;
   border-top: 1px solid var(--border-green);
   padding: 8px 10px;
-  background: #030904;
+  background: var(--terminal-bg);
   gap: 8px;
 }
 
@@ -336,12 +344,12 @@ html, body {
   padding: 8px;
   gap: 6px;
   border-bottom: 1px solid var(--border-green);
-  background: #040c06;
+  background: var(--viewer-toolbar-bg);
 }
 
 .url-bar input {
   flex: 1;
-  background: #020603;
+  background: var(--viewer-input-bg);
   border: 1px solid var(--border-green);
   color: var(--phosphor);
   padding: 6px 10px;
@@ -364,7 +372,7 @@ html, body {
 .iframe-wrapper {
   position: relative;
   flex: 1;
-  background: #020503;
+  background: var(--viewer-stage-bg);
   min-height: 0;
 }
 
@@ -403,10 +411,16 @@ html, body {
 body[data-theme="amber"] {
   --bg-dark: #0a0702; --panel-bg: #120d04; --border-green: #6b4a12;
   --phosphor: #ffb000; --phosphor-dim: #b37b00; --phosphor-glow: rgba(255, 176, 0, 0.25);
+  --viewer-toolbar-bg:#100b03; --viewer-input-bg:#070501; --viewer-stage-bg:#0a0702;
+  --viewer-button-bg:#251904; --viewer-panel-head-bg:#1d1305; --terminal-bg:#0a0702;
+  --scrollbar-track:#100b03; --scrollbar-thumb:#6b4a12;
 }
 body[data-theme="ice"] {
   --bg-dark: #02070c; --panel-bg: #06121b; --border-green: #1f5a7a;
   --phosphor: #6fd8ff; --phosphor-dim: #3d9fc7; --phosphor-glow: rgba(111, 216, 255, 0.25);
+  --viewer-toolbar-bg:#04101a; --viewer-input-bg:#02070c; --viewer-stage-bg:#02070c;
+  --viewer-button-bg:#0c2432; --viewer-panel-head-bg:#0b1e2b; --terminal-bg:#02070c;
+  --scrollbar-track:#04101a; --scrollbar-thumb:#1f5a7a;
 }
 body[data-theme="amber"] .meter-fill, body[data-theme="amber"] .status-dot.online { background: #ffb000; }
 body[data-theme="ice"] .meter-fill, body[data-theme="ice"] .status-dot.online { background: #6fd8ff; }
@@ -423,6 +437,9 @@ body.horny-mode {
   --phosphor-dim: #b3246b;
   --phosphor-glow: rgba(255, 51, 153, 0.35);
   --danger: #ff1a1a;
+  --viewer-toolbar-bg:#18050d; --viewer-input-bg:#100309; --viewer-stage-bg:#120409;
+  --viewer-button-bg:#310c1d; --viewer-panel-head-bg:#240b16; --terminal-bg:#120409;
+  --scrollbar-track:#18050d; --scrollbar-thumb:#8c2a55;
 }
 
 body.horny-mode .crt-scanlines {
@@ -445,7 +462,7 @@ body.horny-mode .meter-fill {
 .outfit-badge {
   display: inline-block;
   border: 1px solid var(--border-green);
-  background: #050e07;
+  background: var(--panel-bg);
   padding: 4px 8px;
   font-size: 11px;
   color: var(--phosphor-dim);
@@ -458,122 +475,27 @@ body.horny-mode .outfit-badge {
   box-shadow: 0 0 6px rgba(255, 51, 153, 0.4);
 }
 
-/* ===================== ER-CHAN (pixel assistant) ===================== */
-.er-dock {
-  display: none;                        /* Er-chan is off until `anime on` */
-  --s: 2;                               /* pixel scale: 40x48 sprite -> 80x96 */
-  position: fixed;
-  left: 0; top: 0;
-  width: calc(40px * var(--s));
-  height: calc(48px * var(--s));
-  z-index: 9500;
-  pointer-events: none;                 /* never blocks clicks */
-  transition: left 0.9s cubic-bezier(.45,.05,.3,1), top 0.9s cubic-bezier(.45,.05,.3,1), opacity .25s ease;
-  filter: drop-shadow(0 0 6px rgba(74, 246, 102, 0.55));
-}
-@media (max-width: 700px) { .er-dock { --s: 1.5; } }
-.er-dock.on { display: block; }
-.er-dock.ghost { opacity: 0.25; }       /* fades when the mouse is over her */
-body.horny-mode .er-dock { filter: drop-shadow(0 0 9px rgba(255, 51, 153, 0.8)); }
-
-.er-hop, .er-sprite { width: 100%; height: 100%; position: relative; }
-.er-dock.moving .er-hop { animation: er-hop 0.9s ease-in-out; }
-@keyframes er-hop {
-  0%, 100% { transform: translateY(0); }
-  25% { transform: translateY(-14px) rotate(-3deg); }
-  50% { transform: translateY(0); }
-  75% { transform: translateY(-10px) rotate(3deg); }
-}
-
-.er-sprite {
-  transform-origin: 50% 100%;
-  animation: er-breathe 3.2s ease-in-out infinite;
-}
-@keyframes er-breathe {
-  0%, 100% { transform: scaleY(1) translateY(0); }
-  50% { transform: scaleY(1.025) translateY(-2px); }
-}
-
-.er-layer {
-  position: absolute; inset: 0;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  background-repeat: no-repeat;
-}
-.er-body {
-  background-image: url("er_body.png");
-  background-size: calc(120px * var(--s)) calc(48px * var(--s));   /* 3-frame sheet */
-  background-position: calc(var(--f, 0) * -40px * var(--s)) 0;
-}
-.er-dock.blush .er-body { background-image: url("er_body_blush.png"); }
-
-/* saluting arm: its own layer, pivots at the shoulder */
-.er-arm {
-  background-image: url("er_arm.png");
-  background-size: 100% 100%;
-  transform-origin: 30% 58%;
-  animation: er-arm-idle 3.2s ease-in-out infinite;
-}
-@keyframes er-arm-idle {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(-2.5deg); }
-}
-.er-dock.saluting .er-arm { animation: er-arm-salute 1.4s ease-in-out; }
-@keyframes er-arm-salute {
-  0%   { transform: rotate(14deg); }
-  18%  { transform: rotate(-7deg); }
-  30%  { transform: rotate(-4deg); }
-  80%  { transform: rotate(-4deg); }
-  100% { transform: rotate(0deg); }
-}
-
-/* floating hearts / stars */
-.er-fx { position: absolute; inset: 0; overflow: visible; }
-.er-fx span {
-  position: absolute;
-  bottom: 60%;
-  font-family: 'Courier New', monospace;
-  font-weight: bold;
-  font-size: 14px;
-  color: #ff66b2;
-  text-shadow: 0 0 6px currentColor;
-  animation: er-float-up 1.8s ease-out forwards;
-}
-.er-fx span.star { color: #ffe066; }
-@keyframes er-float-up {
-  0%   { transform: translateY(0) scale(.6); opacity: 0; }
-  15%  { opacity: 1; }
-  100% { transform: translateY(-46px) scale(1.2); opacity: 0; }
-}
-
-/* speech bubble */
-.er-speech {
-  position: absolute;
-  right: calc(100% - 6px);
-  top: 4px;
-  max-width: 220px;
-  background: #020703;
-  border: 1px solid var(--phosphor);
-  color: var(--phosphor);
-  padding: 3px 8px;
-  font-size: 11px;
-  line-height: 1.3;
-  white-space: nowrap;
-  border-radius: 3px;
-  opacity: 0;
-  transform: translateX(6px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-.er-dock.speaking .er-speech { opacity: 1; transform: translateX(0); }
-.er-dock.bubble-right .er-speech { right: auto; left: calc(100% - 6px); }
-body.horny-mode .er-speech { background: #1c0710; border-color: #ff3399; color: #ff99cc; }
-
-@media (prefers-reduced-motion: reduce) {
-  .er-sprite, .er-arm, .er-dock.moving .er-hop { animation: none !important; }
-}
-
+/* ===================== FLOPPA (pixel-art caracal mascot) ===================== */
+.cat-dock{display:none;--cat-scale:1.65;position:fixed;left:0;top:0;width:calc(64px * var(--cat-scale));height:calc(64px * var(--cat-scale));z-index:9500;pointer-events:none;transition:left .9s cubic-bezier(.45,.05,.3,1),top .9s cubic-bezier(.45,.05,.3,1),opacity .25s ease;filter:drop-shadow(0 0 7px var(--phosphor-glow))}
+@media(max-width:700px){.cat-dock{--cat-scale:1.25}}
+.cat-dock.on{display:block}.cat-dock.ghost{opacity:.25}.cat-hop,.cat-sprite{width:100%;height:100%;position:relative}
+.cat-dock.moving .cat-hop{animation:cat-hop .9s ease-in-out}.cat-dock.saluting .cat-sprite{animation:floppa-salute 1.2s ease-in-out}@keyframes cat-hop{0%,100%{transform:translateY(0)}25%{transform:translateY(-13px) rotate(-4deg)}50%{transform:translateY(0)}75%{transform:translateY(-8px) rotate(3deg)}}
+.cat-sprite{transform-origin:50% 100%;animation:cat-breathe 3.2s ease-in-out infinite}@keyframes cat-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}@keyframes floppa-salute{0%,100%{transform:rotate(0) translateY(0)}25%{transform:rotate(-7deg) translateY(-7px)}55%{transform:rotate(5deg) translateY(-3px)}}
+.pixel-cat{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom;image-rendering:pixelated;user-select:none;-webkit-user-drag:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7))}.cat-dock.blush .pixel-cat{filter:drop-shadow(0 0 8px rgba(255,80,150,.7))}.cat-fx{position:absolute;inset:0;overflow:visible}.cat-fx span{position:absolute;bottom:60%;font-weight:bold;font-size:14px;color:var(--phosphor);text-shadow:0 0 6px currentColor;animation:cat-float 1.8s ease-out forwards}@keyframes cat-float{0%{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1}100%{transform:translateY(-42px) scale(1.2);opacity:0}}
+.cat-speech{position:absolute;right:calc(100% - 6px);top:4px;max-width:220px;background:var(--panel-bg);border:1px solid var(--phosphor);color:var(--phosphor);padding:3px 8px;font-size:11px;line-height:1.3;white-space:nowrap;border-radius:3px;opacity:0;transform:translateX(6px);transition:opacity .2s ease,transform .2s ease}.cat-dock.speaking .cat-speech{opacity:1;transform:translateX(0)}.cat-dock.bubble-right .cat-speech{right:auto;left:calc(100% - 6px)}
+@media(prefers-reduced-motion:reduce){.cat-sprite,.cat-dock.moving .cat-hop{animation:none!important}}
 
 /* Google OAuth status (login itself is always handled by Google's real page) */
 .google-auth-btn { border-color: #3b7447; }
 .google-account-label { color: var(--phosphor); border: 1px solid var(--border-green); padding: 5px 8px; font-size: 10px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .google-account-label.hidden { display: none; }
+
+/* Viewer chrome follows the active FakeOS phosphor theme immediately. */
+.url-bar,.viewer-presets{background:var(--viewer-toolbar-bg);color:var(--phosphor-dim);border-color:var(--border-green)}
+.url-bar input{background:var(--viewer-input-bg);color:var(--phosphor);border-color:var(--border-green)}
+.url-bar input:focus{border-color:var(--phosphor);box-shadow:0 0 0 1px var(--phosphor-glow)}
+.iframe-wrapper{background:var(--viewer-stage-bg)}
+.panel-header{background:var(--viewer-panel-head-bg);border-color:var(--border-green)}
+.viewer-panel{border-color:var(--border-green)}
+.viewer-panel .mini-btn,.viewer-panel .preset-btn,.viewer-panel .crt-btn{background:var(--viewer-button-bg);border-color:var(--border-green);color:var(--phosphor)}
+.viewer-panel .mini-btn:hover,.viewer-panel .preset-btn:hover,.viewer-panel .crt-btn:hover{background:var(--phosphor);color:var(--bg-dark)}

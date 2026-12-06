@@ -25,7 +25,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // =====================================================================
-  //  ER-CHAN controller: blink, talk, salute, hop between perches, hearts
+  //  FLOPPA CAT controller: blink, talk, salute, hop between perches, hearts
   // =====================================================================
   const er = (() => {
     const dock = document.getElementById("er-assistant");
@@ -36,13 +36,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!dock || !body) return noop;
 
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const phrases = [
+    let phrases = [
       "Смотрю сюда! (^◡^)", "Классный код! ☆", "Ура, товарищ! ♡",
       "Всё работает! ♫", "Мяу~ (◕ω◕)", "Партия гордится тобой! ★", "Чай? Чай! ☕"
     ];
     let frame = 0, talking = false, speakTimer = null, talkTimer = null, hearts = null, perchIdx = 0;
 
-    const setFrame = (f) => { frame = f; body.style.setProperty("--f", f); };
+    const setFrame = (f) => { frame = f; body.dataset.frame = String(f); };
     const size = () => ({ w: dock.offsetWidth, h: dock.offsetHeight });
 
     // ---- perches (safe spots along the screen edges) ----
@@ -117,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
       dock.classList.toggle("on", v);
       if (v && !was) {
         goTo(perchIdx, true);
-        setTimeout(() => say("Привет! Я " + (window.erAssistantName || "Эр-чан") + "! (^◡^)", 3000), 300);
+        setTimeout(() => say((window.sosLanguage === "eng" ? "Hello! I am " : "Привет! Я ") + (window.erAssistantName || "Floppa") + "! (^◡^)", 3000), 300);
       }
     }
 
@@ -148,7 +148,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     goTo(0, true);
 
-    return { say, salute, setBlush, setVisible, isOn: () => dock.classList.contains("on") };
+    function setLanguage(lang) {
+      phrases = lang === "eng"
+        ? ["Looking over here! (^◡^)", "Nice code! ☆", "Hooray, comrade! ♡", "Everything works! ♫", "Meow~ (◕ω◕)", "The party is proud of you! ★", "Tea? Tea! ☕"]
+        : ["Смотрю сюда! (^◡^)", "Классный код! ☆", "Ура, товарищ! ♡", "Всё работает! ♫", "Мяу~ (◕ω◕)", "Партия гордится тобой! ★", "Чай? Чай! ☕"];
+    }
+    return { say, salute, setBlush, setVisible, setLanguage, isOn: () => dock.classList.contains("on") };
   })();
 
   const lockScreen = document.getElementById("lock-screen");
@@ -175,6 +180,90 @@ document.addEventListener("DOMContentLoaded", () => {
   const placeholderTitle = viewerPlaceholder.querySelector("div:not(.placeholder-icon)");
   const placeholderSubtitle = viewerPlaceholder.querySelector("small");
   let lastConnectedState = null;
+  let activeLanguage = "rus";
+  let languagePreferenceSynced = false;
+  const LANGUAGE_KEY = "sos_language";
+
+  function applyLanguage(language) {
+    activeLanguage = language === "eng" ? "eng" : "rus";
+    window.sosLanguage = activeLanguage;
+    document.documentElement.lang = activeLanguage === "eng" ? "en" : "ru";
+    const en = activeLanguage === "eng";
+    const set = (selector, value) => { const el = document.querySelector(selector); if (el) el.textContent = value; };
+    const labels = document.querySelectorAll(".tele-label");
+    [en ? "CONNECTION:" : "СВЯЗЬ:", en ? "CPU:" : "ЦП (CPU):", en ? "RAM:" : "ОЗУ (MEM):", en ? "UPTIME:" : "АПТАЙМ:"]
+      .forEach((value, i) => { if (labels[i]) labels[i].textContent = value; });
+    const lockSubtitle = document.querySelector(".lock-subtitle");
+    const lockHint = document.querySelector(".lock-hint");
+    const unlockButton = unlockForm.querySelector("button");
+    if (lockSubtitle) lockSubtitle.textContent = en ? "TERMINAL COMPUTING COMPLEX" : "ТЕРМИНАЛЬНЫЙ ВЫЧИСЛИТЕЛЬНЫЙ КОМПЛЕКС";
+    if (lockHint) lockHint.textContent = en ? "OPERATOR AUTHENTICATION REQUIRED" : "ТРЕБУЕТСЯ АВТОРИЗАЦИЯ ОПЕРАТОРА";
+    passwordInput.placeholder = en ? "ACCESS CODE (1986)" : "КОД ДОСТУПА (1986)";
+    if (unlockButton) unlockButton.textContent = en ? "UNLOCK" : "ВХОД";
+    set(".terminal-panel .panel-header > span", en ? "[ TERMINAL // TTY0 ]" : "[ ТЕРМИНАЛ // TTY0 ]");
+    set(".viewer-panel .panel-header > span", en ? "[ VIEWER // INTERNAL GATEWAY ]" : "[ VIEWER // ВНУТРЕННИЙ ШЛЮЗ ]");
+    termInput.placeholder = en ? "Enter a command (help, sysinfo, open youtube.com)..." : "Введите команду (help, sysinfo, open youtube.com/watch?v=...)...";
+    urlInput.placeholder = en ? "Enter an address or search query…" : "Введите адрес или поисковый запрос…";
+    const urlButton = urlForm.querySelector("button[type=submit]");
+    if (urlButton) urlButton.textContent = en ? "OPEN" : "ОТКРЫТЬ";
+    const presetLabel = document.querySelector(".viewer-presets > span");
+    if (presetLabel) presetLabel.textContent = en ? "Quick access:" : "Быстрый доступ:";
+    const presets = document.querySelectorAll(".preset-btn");
+    const presetTexts = en ? ["Wiki: Space", "Wiki: BESM", "⌂ Home", "▶ YouTube: channels", "neal.fun"]
+                           : ["Wiki: Космос", "Wiki: БЭСМ", "⌂ Главная", "▶ YouTube: каналы", "neal.fun"];
+    presets.forEach((button, i) => { if (presetTexts[i]) button.textContent = presetTexts[i]; });
+    const crtButton = document.getElementById("crt-btn");
+    if (crtButton) { crtButton.textContent = en ? "[ CRT ]" : "[ ЭЛТ ]"; crtButton.title = en ? "CRT effect on the whole screen (crt command)" : "ЭЛТ-эффект на всём экране (команда crt)"; }
+    if (googleLoginBtn) { googleLoginBtn.textContent = en ? "[ GOOGLE LOGIN ]" : "[ ВХОД GOOGLE ]"; googleLoginBtn.title = en ? "Sign in using Google's secure OAuth page" : "Войти через защищённую страницу Google OAuth"; }
+    if (googleLogoutBtn) googleLogoutBtn.textContent = en ? "[ LOGOUT ]" : "[ ВЫЙТИ ]";
+    if (lockBtn) { lockBtn.textContent = en ? "[ LOCK ]" : "[ БЛОК ]"; lockBtn.title = en ? "Lock workstation" : "Заблокировать"; }
+    const back = document.getElementById("viewer-back-btn"), forward = document.getElementById("viewer-forward-btn");
+    const fx = document.getElementById("viewer-fx-btn"), reload = document.getElementById("viewer-reload-btn");
+    const external = document.getElementById("viewer-ext-btn"), maximize = document.getElementById("viewer-expand-btn");
+    if (back) back.title = en ? "Back" : "Назад";
+    if (forward) forward.title = en ? "Forward" : "Вперёд";
+    if (fx) fx.title = en ? "CRT effect over VIEWER (viewerfx command)" : "ЭЛТ-эффект поверх VIEWER (команда viewerfx)";
+    if (reload) reload.title = en ? "Reload" : "Перезагрузить";
+    if (external) external.title = en ? "Open in a new tab" : "Открыть в новой вкладке";
+    if (maximize) maximize.title = en ? "Maximize viewer" : "Развернуть VIEWER";
+    if (maximize) maximize.textContent = maximize.classList.contains("maximized") ? "[ MIN ]" : "[ MAX ]";
+    const outfitBadge = document.getElementById("operator-outfit-badge");
+    if (outfitBadge) outfitBadge.textContent = document.body.classList.contains("horny-mode")
+      ? (en ? "UNIFORM: BLUSH 💕" : "УНИФОРМА: СМУЩЕНИЕ 💕 (BLUSH)")
+      : (en ? "UNIFORM: GOST ISSUE" : "УНИФОРМА: ГОСТ-ОРДЕР");
+    if (connText) connText.textContent = en ? (lastConnectedState === false ? "OFFLINE" : "ONLINE") : (lastConnectedState === false ? "ОФФЛАЙН" : "ОНЛАЙН");
+    if (placeholderTitle && !currentViewerUrl) placeholderTitle.textContent = en ? "SIGNAL GATE STANDBY" : "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
+    if (placeholderSubtitle && !currentViewerUrl) placeholderSubtitle.textContent = en ? "Videos and pages open inside this window." : "Все видео и страницы открываются строго внутри этого окна";
+    er.setLanguage(activeLanguage);
+  }
+
+  function syncLanguagePreference(data) {
+    if (!data || !data.language) return;
+    let saved = "";
+    try { saved = localStorage.getItem(LANGUAGE_KEY) || ""; } catch (e) { /* storage disabled */ }
+    const desired = saved === "eng" || saved === "rus" ? saved : (data.language === "eng" ? "eng" : "rus");
+    if (!languagePreferenceSynced) {
+      applyLanguage(desired);
+      if (data.locked === false) {
+        languagePreferenceSynced = true;
+        if (desired !== data.language) runSilent("lang_set " + desired).catch(() => {});
+        else { try { localStorage.setItem(LANGUAGE_KEY, desired); } catch (e) { /* storage disabled */ } }
+      }
+      return;
+    }
+    applyLanguage(data.language);
+    try { localStorage.setItem(LANGUAGE_KEY, data.language); } catch (e) { /* storage disabled */ }
+  }
+  function syncViewerTheme() {
+    try {
+      if (!webViewer || !webViewer.contentWindow) return;
+      webViewer.contentWindow.postMessage({
+        type: "sos-viewer-theme",
+        theme: document.body.getAttribute("data-theme") || "green",
+        horny_mode: document.body.classList.contains("horny-mode")
+      }, window.location.origin);
+    } catch (e) { /* Cross-origin content intentionally keeps its own styling. */ }
+  }
 
   const connDot = document.getElementById("conn-dot");
   const connText = document.getElementById("conn-text");
@@ -206,6 +295,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateTelemetry(data) {
     if (!data) return;
+    syncLanguagePreference(data);
     if (typeof data.google_oauth_configured === "boolean") {
       googleOauthConfigured = data.google_oauth_configured;
       if (googleLoginBtn) googleLoginBtn.title = googleOauthConfigured
@@ -237,7 +327,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (typeof data.connected === "boolean") {
       connDot.className = "status-dot " + (data.connected ? "online" : "offline");
-      connText.textContent = data.connected ? "ОНЛАЙН" : "ОФФЛАЙН";
+      connText.textContent = activeLanguage === "eng" ? (data.connected ? "ONLINE" : "OFFLINE") : (data.connected ? "ОНЛАЙН" : "ОФФЛАЙН");
       if (!data.connected && lastConnectedState !== false && !currentViewerUrl.startsWith("https://calc.sovietos/")) {
         webViewer.src = "about:blank";
         currentViewerUrl = "";
@@ -246,11 +336,11 @@ document.addEventListener("DOMContentLoaded", () => {
         updateViewerNavButtons();
         urlInput.value = "";
         viewerPlaceholder.classList.remove("hidden");
-        placeholderTitle.textContent = "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
-        placeholderSubtitle.textContent = "Введите connect в терминале, чтобы снова пользоваться интернетом.";
+        placeholderTitle.textContent = activeLanguage === "eng" ? "CONNECTION DISABLED" : "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
+        placeholderSubtitle.textContent = activeLanguage === "eng" ? "Run connect in the terminal to restore internet access." : "Введите connect в терминале, чтобы снова пользоваться интернетом.";
       } else if (data.connected && lastConnectedState === false) {
-        placeholderTitle.textContent = "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
-        placeholderSubtitle.textContent = "Все видео и страницы открываются строго внутри этого окна";
+        placeholderTitle.textContent = activeLanguage === "eng" ? "SIGNAL GATE STANDBY" : "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
+        placeholderSubtitle.textContent = activeLanguage === "eng" ? "Videos and pages open inside this window." : "Все видео и страницы открываются строго внутри этого окна";
       }
       lastConnectedState = data.connected;
     }
@@ -261,14 +351,14 @@ document.addEventListener("DOMContentLoaded", () => {
       viewerHistoryIndex = -1;
       updateViewerNavButtons();
       viewerPlaceholder.classList.remove("hidden");
-      placeholderTitle.textContent = "РАБОЧАЯ СТАНЦИЯ ЗАБЛОКИРОВАНА";
-      placeholderSubtitle.textContent = "Введите пароль, чтобы продолжить.";
+      placeholderTitle.textContent = activeLanguage === "eng" ? "WORKSTATION LOCKED" : "РАБОЧАЯ СТАНЦИЯ ЗАБЛОКИРОВАНА";
+      placeholderSubtitle.textContent = activeLanguage === "eng" ? "Enter the password to continue." : "Введите пароль, чтобы продолжить.";
     } else if (!data.connected && !currentViewerUrl) {
-      placeholderTitle.textContent = "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
-      placeholderSubtitle.textContent = "Введите connect в терминале, чтобы снова пользоваться интернетом.";
+      placeholderTitle.textContent = activeLanguage === "eng" ? "CONNECTION DISABLED" : "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
+      placeholderSubtitle.textContent = activeLanguage === "eng" ? "Run connect in the terminal to restore internet access." : "Введите connect в терминале, чтобы снова пользоваться интернетом.";
     } else if (data.connected && !currentViewerUrl) {
-      placeholderTitle.textContent = "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
-      placeholderSubtitle.textContent = "Все видео и страницы открываются строго внутри этого окна";
+      placeholderTitle.textContent = activeLanguage === "eng" ? "SIGNAL GATE STANDBY" : "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
+      placeholderSubtitle.textContent = activeLanguage === "eng" ? "Videos and pages open inside this window." : "Все видео и страницы открываются строго внутри этого окна";
     }
     if (typeof data.cpu_load === "number") {
       cpuBar.style.width = data.cpu_load + "%";
@@ -279,7 +369,7 @@ document.addEventListener("DOMContentLoaded", () => {
       memVal.textContent = data.mem_load + "%";
     }
     if (typeof data.uptime === "number") {
-      uptimeVal.textContent = data.uptime + "s";
+      uptimeVal.textContent = data.uptime + (activeLanguage === "eng" ? "s" : "с");
     }
     if (typeof data.horny_mode === "boolean") {
       const outfitBadge = document.getElementById("operator-outfit-badge");
@@ -287,8 +377,8 @@ document.addEventListener("DOMContentLoaded", () => {
       document.body.classList.toggle("horny-mode", data.horny_mode);
       if (outfitBadge) {
         outfitBadge.textContent = data.horny_mode
-          ? "УНИФОРМА: СМУЩЕНИЕ 💕 (BLUSH)"
-          : "УНИФОРМА: ГОСТ-ОРДЕР";
+          ? (activeLanguage === "eng" ? "UNIFORM: BLUSH 💕" : "УНИФОРМА: СМУЩЕНИЕ 💕 (BLUSH)")
+          : (activeLanguage === "eng" ? "UNIFORM: GOST ISSUE" : "УНИФОРМА: ГОСТ-ОРДЕР");
       }
       if (data.horny_mode !== wasHorny) er.setBlush(data.horny_mode);
     }
@@ -304,6 +394,7 @@ document.addEventListener("DOMContentLoaded", () => {
       updateFxHole();
     }
     if (typeof data.theme === "string") document.body.setAttribute("data-theme", data.theme);
+    syncViewerTheme();
     syncAccountOnUnlock(data);
   }
 
@@ -411,6 +502,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   webViewer.addEventListener("load", () => {
     attachFrameActivity();
+    syncViewerTheme();
     try {
       const frame = webViewer.contentWindow;
       let remote = frame.__SOVIETOS_URL || "";
@@ -428,7 +520,9 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("message", (event) => {
     if (event.source !== webViewer.contentWindow || event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || data.type !== "sos-viewer-navigation" || typeof data.url !== "string") return;
+    if (!data || typeof data !== "object") return;
+    if (data.type === "sos-viewer-ready") { syncViewerTheme(); return; }
+    if (data.type !== "sos-viewer-navigation" || typeof data.url !== "string") return;
     try {
       const next = new URL(data.url);
       if (next.protocol !== "http:" && next.protocol !== "https:") return;
@@ -444,7 +538,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // site data deletes the accounts.
   const ACC_KEY = "sos_accounts_v1", ACTIVE_KEY = "sos_active_account";
   const ACC_NAME_RE = /^[A-Za-z0-9_\-А-Яа-яЁё]{3,20}$/;
-  const SETTING_KEYS = ["theme", "crt", "viewer_fx", "girl_visible", "er_name", "horny_mode"];
+  const SETTING_KEYS = ["theme", "crt", "viewer_fx", "girl_visible", "er_name", "horny_mode", "language"];
   let applyingSettings = false, settingsInit = false, settingsReady = false;
   // After each unlock, restore the logged-in account's saved settings once; only then start saving changes
   // (otherwise a fresh server session's defaults would overwrite what was saved).
@@ -492,11 +586,12 @@ document.addEventListener("DOMContentLoaded", () => {
     applyingSettings = true;
     try {
       if (!st) return;
+      if (typeof st.language === "string" && ["eng", "rus"].includes(st.language)) await runSilent("lang_set " + st.language);
       if (typeof st.theme === "string") await runSilent("theme " + st.theme);
       if (typeof st.crt === "boolean") await runSilent("crt " + (st.crt ? "on" : "off"));
       if (typeof st.viewer_fx === "boolean") await runSilent("viewerfx " + (st.viewer_fx ? "on" : "off"));
       if (typeof st.er_name === "string" && st.er_name) await runSilent("setname " + st.er_name);
-      if (typeof st.girl_visible === "boolean") await runSilent("anime " + (st.girl_visible ? "on" : "off"));
+      if (typeof st.girl_visible === "boolean") await runSilent("floppa " + (st.girl_visible ? "on" : "off"));
       if (typeof st.horny_mode === "boolean") await runSilent("horny " + (st.horny_mode ? "on" : "off"));
     } finally { applyingSettings = false; }
   }
@@ -519,7 +614,7 @@ document.addEventListener("DOMContentLoaded", () => {
         settingsInit = settingsReady = true;   // skip the on-unlock restore: this session is already the source of truth
         const st = await api("/__sos/api/state").then((r) => r.json());
         persistSettings(st);
-        return say("Учётная запись «" + name + "» создана, вы вошли. Тема, ЭЛТ и Эр-чан сохраняются автоматически — в этом браузере.");
+        return say("Учётная запись «" + name + "» создана, вы вошли. Тема, ЭЛТ и Floppa сохраняется автоматически — в этом браузере.");
       }
       if (c === "login") {
         if (args.length !== 2) return say("Использование: login <имя> <пароль>");
@@ -572,7 +667,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await res.json();
       if (data.error) {
-        appendLine("ОШИБКА: " + data.error);
+        appendLine((activeLanguage === "eng" ? "ERROR: " : "ОШИБКА: ") + data.error);
         return;
       }
       if (data.action === "clear") {
@@ -582,7 +677,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (data.action === "open_url" && data.url) {
         openInViewer(data.url);
-        er.say("Включаю эфир! 📺");
+        er.say(activeLanguage === "eng" ? "Tuning in! 📺" : "Включаю эфир! 📺");
       }
       if (data.action === "er_salute") er.salute();
       if (data.action === "er_say" && data.text) er.say(data.text, 3500);
@@ -627,11 +722,11 @@ document.addEventListener("DOMContentLoaded", () => {
           appendLine("Введите 'help' для списка команд или 'sysinfo' для телеметрии.\n");
         }
       } else {
-        lockError.textContent = data.error || "ДОСТУП ЗАПРЕЩЕН";
+        lockError.textContent = data.error || (activeLanguage === "eng" ? "ACCESS DENIED" : "ДОСТУП ЗАПРЕЩЕН");
         passwordInput.value = "";
       }
     } catch (err) {
-      lockError.textContent = "ОШИБКА СЕРВЕРА";
+      lockError.textContent = activeLanguage === "eng" ? "SERVER ERROR" : "ОШИБКА СЕРВЕРА";
     }
   });
 
@@ -711,13 +806,13 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Er-chan reacts when you hover the main areas (throttled)
+  // Floppa reacts when you hover the main areas (throttled)
   let lastHover = 0;
-  [[urlForm, "Ищу в сети! 🔍"], [document.querySelector(".terminal-panel"), "Пиши коммандочки! 💻"], [viewerPanel, "Смотрю эфир! 📺"]]
-    .forEach(([el, msg]) => {
+  [[urlForm, "Ищу в сети! 🔍", "Searching the web! 🔍"], [document.querySelector(".terminal-panel"), "Пиши командочки! 💻", "Type a command! 💻"], [viewerPanel, "Смотрю эфир! 📺", "Watching the signal! 📺"]]
+    .forEach(([el, msgRu, msgEn]) => {
       if (!el) return;
       el.addEventListener("mouseenter", () => {
-        if (Date.now() - lastHover > 8000) { lastHover = Date.now(); er.say(msg); }
+        if (Date.now() - lastHover > 8000) { lastHover = Date.now(); er.say(activeLanguage === "eng" ? msgEn : msgRu); }
       });
     });
 
@@ -748,6 +843,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (callbackParams.has("google") || callbackParams.has("google_error")) {
     history.replaceState({}, "", window.location.pathname);
   }
+
+  // Apply the browser-saved preference immediately; the backend is synchronized after unlock.
+  try { const savedLang = localStorage.getItem(LANGUAGE_KEY); if (savedLang === "eng" || savedLang === "rus") applyLanguage(savedLang); } catch (e) { /* storage disabled */ }
 
   // Initial state & polling
   pollState();

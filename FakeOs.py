@@ -106,6 +106,7 @@ class FakeOS:
         self.user = "operator"
         self.cwd = "/home/operator"
         self.connected = False
+        self.language = "rus"  # Russian is the first-run default; change with lang_set eng/rus.
         self.locked = True
         self.last_activity = time.monotonic()
         try:
@@ -114,8 +115,8 @@ class FakeOS:
             self.idle_timeout = 600
         self.horny_mode = False
         self.outfit_state = "standard" # standard or blush (flustered)
-        self.er_name = "Эр-чан"
-        self.girl_visible = False   # Er-chan is OFF by default (use: anime on)
+        self.er_name = "Floppa"
+        self.girl_visible = True    # Pixel-art Floppa caracal is visible by default (use: floppa off)
         self.crt = True              # scanlines + vignette over the whole screen
         self.viewer_fx = True        # same effect, but over the VIEWER only
         self.theme = "green"
@@ -158,6 +159,7 @@ class FakeOS:
             "uptime": elapsed,
             "connected": self.connected,
             "locked": self.locked,
+            "language": self.language,
             "crt": self.crt,
             "viewer_fx": self.viewer_fx,
             "theme": self.theme,
@@ -168,6 +170,122 @@ class FakeOS:
         }
 
     def execute(self, raw_cmd):
+        """Run a command and localize its visible response in the selected language."""
+        result = self._execute(raw_cmd)
+        if self.language == "eng":
+            return self._translate_result(result, raw_cmd)
+        return result
+
+    def _translate_result(self, result, raw_cmd):
+        if not isinstance(result, dict) or not isinstance(result.get("output"), str):
+            return result
+        command = (raw_cmd or "").strip().split(" ", 1)[0].lower()
+        args = (raw_cmd or "").strip().split()[1:]
+        if command == "help":
+            result["output"] = (
+                "SOVIET-OS AVAILABLE COMMANDS:\n"
+                " SYSTEM\n"
+                "  sysinfo | ps | uptime | whoami | date | about\n"
+                "  history [clear]  - Command history\n"
+                "  lock | clear\n"
+                " ACCOUNT (saved in this browser)\n"
+                "  register <name> <password> | login <name> <password> | logout | account | passwd <old> <new>\n"
+                " FILES\n"
+                "  ls | pwd | cd <directory> | cat <file> | echo <text>\n"
+                " NETWORK & VIEWER\n"
+                "  browse [query] - Open the browser; accepts URLs, site names or search words\n"
+                "  open <query>   - Same as browse\n"
+                "  yt [channel]   - Search YouTube channels and browse their videos\n"
+                "  neal           - Open neal.fun in VIEWER\n"
+                "  bookmarks      - Show bookmarks\n"
+                "  connect | disconnect\n"
+                " DISPLAY & LANGUAGE\n"
+                "  lang_set eng | lang_set rus - Set interface language (Russian is default)\n"
+                "  crt [on|off] | viewerfx [on|off] | theme <green|amber|ice|list>\n"
+                "  horny [on|off] - Pink neon mode\n"
+                " PIXEL CAT\n"
+                "  floppa [on|off|toggle] - Show or hide Big Floppa\n"
+                "  floppy / anime / girl - Legacy aliases for floppa\n"
+                "  salute | say <text> | setname <name>\n"
+                " OTHER\n"
+                "  calc [expression] | graph [f(x)] | roll [NdM] | fortune"
+            )
+        elif command == "connect":
+            result["output"] = "[NETD] External network gateway CONNECTED."
+        elif command == "disconnect":
+            result["output"] = "[NETD] External network gateway DISCONNECTED."
+        elif command == "lock":
+            result["output"] = "Workstation locked."
+        elif command == "history" and args and args[0].lower() in ("clear", "-c", "0"):
+            result["output"] = "[KGB-1986] Command history cleared (No Trace Mode)."
+        elif command in ("open", "browse"):
+            if "Нет связи" in result["output"]:
+                result["output"] = "[NETWORK ERROR] Offline. Run 'connect' first."
+            elif result.get("action") == "open_url":
+                url = result.get("url", "")
+                result["output"] = ("[VIEWER] Browser opened. Enter a URL, site name or search words."
+                                    if command == "browse" and not args else "[VIEWER] Opening: " + url)
+            elif command == "open":
+                result["output"] = "Usage: open <address, site name or search words>"
+        elif command == "yt":
+            if "Нет связи" in result["output"]:
+                result["output"] = "[NETWORK ERROR] Offline. Run 'connect' first."
+            elif args:
+                result["output"] = "[YOUTUBE] Searching channels: " + " ".join(args) + " → VIEWER."
+            else:
+                result["output"] = "[YOUTUBE] Channel directory opened in VIEWER. Select a channel to see its videos."
+        elif command == "neal":
+            if "Нет связи" in result["output"]:
+                result["output"] = "[NETWORK ERROR] Offline. Run 'connect' first."
+            else:
+                result["output"] = "[BOOKMARK] neal.fun → VIEWER: https://neal.fun/"
+        elif command in ("floppa", "floppy", "anime", "girl"):
+            state = "VISIBLE" if self.girl_visible else "HIDDEN"
+            result["output"] = "[FLOPPA] Pixel-art Big Floppa is " + state + ". Use: floppa on / off / toggle."
+        elif command == "theme":
+            if args and args[0].lower() in ("green", "amber", "ice"):
+                result["output"] = "[DISPLAY] Phosphor theme: " + self.theme + "."
+            else:
+                result["output"] = "Themes: green, amber, ice (current: {}). Example: theme amber".format(self.theme)
+        elif command in ("crt", "viewerfx"):
+            enabled = self.crt if command == "crt" else self.viewer_fx
+            label = "CRT effect (whole screen)" if command == "crt" else "CRT effect over VIEWER"
+            result["output"] = "[DISPLAY] {}: {}.".format(label, "ON" if enabled else "OFF")
+        elif command == "date":
+            result["output"] = time.strftime("%Y-%m-%d %H:%M:%S (server time)")
+        elif command == "uptime":
+            result["output"] = "System active: {} sec.".format(int(time.time() - self.boot_time))
+        elif command == "about":
+            result["output"] = (
+                "      ★\n   SOVIET-OS v1.986 // FakeOS\n"
+                "   Node: {}   Operator: {}\n"
+                "   Theme: {}   CRT: {}   Floppa: {}"
+            ).format(self.host, self.user, self.theme, "on" if self.crt else "off",
+                     "visible" if self.girl_visible else "hidden")
+        elif command == "fortune":
+            fortunes = {
+                "План пятилетки выполнен за четыре года! ★": "The five-year plan was completed in four years! ★",
+                "Хороший оператор не перезагружает — он ждёт.": "A good operator does not reboot — they wait.",
+                "Кто рано встаёт, тому БЭСМ даёт процессорное время.": "The early bird gets BESM processor time.",
+                "Чай — основа любой вычислительной системы. ☕": "Tea is the foundation of every computing system. ☕",
+                "Товарищ, твой код одобрен партией.": "Comrade, your code has been approved by the party.",
+                "Нет такой ошибки, которую нельзя списать на ядро.": "There is no bug that cannot be blamed on the kernel.",
+            }
+            result["output"] = fortunes.get(result["output"], result["output"])
+        elif command == "sysinfo":
+            t = self.get_telemetry()
+            result["output"] = (
+                "OS:          SOVIET-OS / FakeOS v1.986\n"
+                "Node:        {}\nOperator:    {}\nConnection:  {}\n"
+                "CPU:         {}% [BESM-1986 4-CORE]\nMemory:      {}% [640K BASE / 4096K EXTENDED]\n"
+                "Uptime:      {} sec."
+            ).format(self.host, self.user, "CONNECTED (FakeNet)" if self.connected else "DISCONNECTED",
+                     t["cpu_load"], t["mem_load"], t["uptime"])
+        elif command not in ("echo", "whoami", "pwd", "ls", "ps", "roll", "calc", "graph", "clear", "register", "login", "logout", "account", "passwd", "cd", "cat", "setname", "salute", "say") and result["output"].startswith("soviet_sh:"):
+            result["output"] = "soviet_sh: command not found: {} (type 'help')".format(command)
+        return result
+
+    def _execute(self, raw_cmd):
         cmd_str = (raw_cmd or "").strip()
         if not cmd_str:
             return {"output": "", "action": None}
@@ -176,7 +294,17 @@ class FakeOS:
         cmd = parts[0].lower()
         args = parts[1:]
 
-        if cmd == "help":
+        if cmd == "lang_set":
+            if not args:
+                current = "English" if self.language == "eng" else "русский"
+                usage = "Usage: lang_set eng | lang_set rus" if self.language == "eng" else "Использование: lang_set eng | lang_set rus"
+                return {"output": ("Interface language: " + current + ". " + usage) if self.language == "eng" else ("Язык интерфейса: " + current + ". " + usage), "action": None}
+            choice = args[0].lower()
+            if choice not in ("eng", "rus"):
+                return {"output": "Usage: lang_set eng | lang_set rus" if self.language == "eng" else "Использование: lang_set eng | lang_set rus", "action": None}
+            self.language = choice
+            return {"output": "[LANG] Interface language set to English." if choice == "eng" else "[ЯЗЫК] Язык интерфейса установлен: русский.", "action": "language", "language": self.language}
+        elif cmd == "help":
             help_text = (
                 "ДОСТУПНЫЕ КОМАНДЫ СОВЕТ-OS:\n"
                 " СИСТЕМА\n"
@@ -188,6 +316,7 @@ class FakeOS:
                 " ФАЙЛЫ\n"
                 "  ls | pwd | cd <каталог> | cat <файл> | echo <текст>\n"
                 " СЕТЬ И VIEWER\n"
+                "  lang_set eng | lang_set rus - Изменить язык (по умолчанию русский)\n"
                 "  browse           - Браузер: адрес, название сайта или слова для поиска (без https://)\n"
                 "  browse <что угодно> - Например: browse wikipedia | browse example.com | browse борщ рецепт\n"
                 "  open <текст>     - То же, что browse\n"
@@ -196,13 +325,15 @@ class FakeOS:
                 "  neal             - Открыть neal.fun в VIEWER\n"
                 "  bookmarks        - Список закладок\n"
                 "  connect | disconnect\n"
+                "  lang_set eng | lang_set rus - Изменить язык (по умолчанию русский)\n"
                 " ЭКРАН\n"
                 "  crt [on|off]     - ЭЛТ-эффект (линии + виньетка) на всём экране\n"
                 "  viewerfx [on|off]- ЭЛТ-эффект только поверх VIEWER\n"
                 "  theme <green|amber|ice|list> - Цвет люминофора\n"
-                "  horny [on|off]   - Розовый неон, Эр-чан смущается\n"
-                " ЭР-ЧАН (по умолчанию выключена)\n"
-                "  anime [on|off]   - Показать/скрыть Эр-чан\n"
+                "  horny [on|off]   - Розовый неон, Floppa смущается\n"
+                " ПИКСЕЛЬНЫЙ КОТ\n"
+                "  floppa [on|off|toggle] - Показать/скрыть пиксельного Floppa\n"
+                "  floppy / anime / girl - Старые псевдонимы команды floppa\n"
                 "  salute | say <текст> | setname <имя>\n"
                 " РАЗНОЕ\n"
                 "  calc             - Открыть калькулятор в VIEWER\n"
@@ -318,7 +449,7 @@ class FakeOS:
             # Helper name requested: helpername=soviet_outfit_modulator
             helper_name = "soviet_outfit_modulator"
             mode_state = "ВКЛЮЧЕН (💕 СТРАСТЬ И НЕОН)" if self.horny_mode else "ВЫКЛЮЧЕН"
-            outfit_msg = " [ХЕЛПЕР soviet_outfit_modulator: Эр-чан смущена и краснеет, розовый неон включён]" if self.horny_mode else " [ХЕЛПЕР soviet_outfit_modulator: стандартная гост-униформа]"
+            outfit_msg = " [ХЕЛПЕР soviet_outfit_modulator: Floppa смущается и краснеет, розовый неон включён]" if self.horny_mode else " [ХЕЛПЕР soviet_outfit_modulator: стандартная гост-униформа]"
             action_type = "horny_on" if self.horny_mode else "horny_off"
             return {
                 "output": f"[КГБ-1986] Режим 'HORNY MODE' {mode_state}.{outfit_msg}",
@@ -328,11 +459,11 @@ class FakeOS:
             }
         elif cmd == "setname":
             if not args:
-                return {"output": f"[ХЕЛПЕР er_name_configurator] Текущее имя аниме-помощницы: {self.er_name}. Использование: setname <новое_имя>", "action": None}
+                return {"output": f"[ХЕЛПЕР floppa_name_configurator] Текущее имя пиксельного кота: {self.er_name}. Использование: setname <новое_имя>", "action": None}
             new_n = " ".join(args)
             self.er_name = new_n
             return {
-                "output": f"[ХЕЛПЕР er_name_configurator] Имя аниме-помощницы успешно изменено на: {self.er_name} 💕",
+                "output": f"[ХЕЛПЕР floppa_name_configurator] Имя пиксельного кота успешно изменено на: {self.er_name} 💕",
                 "action": "update_er_name",
                 "er_name": self.er_name
             }
@@ -342,7 +473,7 @@ class FakeOS:
                 "action": "er_salute",
                 "er_name": self.er_name
             }
-        elif cmd == "anime" or cmd == "girl":
+        elif cmd in ("floppa", "floppy", "anime", "girl"):
             if args:
                 sub = args[0].lower()
                 if sub in ["off", "0", "false", "hide"]:
@@ -354,7 +485,7 @@ class FakeOS:
             
             state_str = "ВИДИМА" if self.girl_visible else "СКРЫТА"
             return {
-                "output": f"[{self.er_name.upper()}] Аниме-помощница [40x48 Bit Sprite]: {state_str}. (Использование: girl on / girl off / girl toggle)",
+                "output": f"[{self.er_name.upper()}] Пиксельный Floppa: {state_str}. (Использование: floppa on / floppa off / floppa toggle; floppy/anime/girl тоже работают)",
                 "action": "girl_visibility",
                 "girl_visible": self.girl_visible,
                 "er_name": self.er_name
@@ -368,7 +499,7 @@ class FakeOS:
                 "      ★\n"
                 "   СОВЕТ-OS v1.986 // FakeOS\n"
                 f"   Узел: {self.host}   Оператор: {self.user}\n"
-                f"   Тема: {self.theme}   ЭЛТ: {'вкл' if self.crt else 'выкл'}   Эр-чан: {'видима' if self.girl_visible else 'скрыта'}"
+                f"   Тема: {self.theme}   ЭЛТ: {'вкл' if self.crt else 'выкл'}   Floppa: {'виден' if self.girl_visible else 'скрыт'}"
             ), "action": None}
         elif cmd == "calc":
             if not args:
@@ -443,7 +574,7 @@ class FakeOS:
             if not args:
                 return {"output": "Использование: say <текст>", "action": None}
             if not self.girl_visible:
-                return {"output": "Эр-чан скрыта. Включите её: anime on", "action": None}
+                return {"output": "Floppa скрыт. Включите его: floppa on", "action": None}
             text = " ".join(args)[:120]
             return {"output": f"[{self.er_name.upper()}] {text}", "action": "er_say", "text": text}
         else:

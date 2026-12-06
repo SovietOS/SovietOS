@@ -131,6 +131,50 @@ class YouTubeMetadataTests(unittest.TestCase):
         self.assertNotIn('class="thumb" src', html)
         self.assertIn('NO-ADS PLAYER', html)
 
+    def test_music_search_normalizes_ytdlp_metadata_without_downloading(self):
+        info = {'entries': [{
+            'id': VIDEO_ID, 'title': 'White Knight', 'channel': 'Example Artist',
+            'view_count': 12345, 'upload_date': '20251201',
+            'thumbnail': 'https://example.test/cover.jpg',
+        }]}
+        with patch.object(yb, '_yt_dlp_extract', return_value=info) as extract:
+            videos = yb._yt_dlp_music_search('White Knight')
+        self.assertEqual(len(videos), 1)
+        self.assertEqual(videos[0]['title'], 'White Knight')
+        self.assertEqual(videos[0]['channel'], 'Example Artist')
+        self.assertEqual(videos[0]['date'], '2025-12-01')
+        self.assertEqual(videos[0]['views'], '12,345 views')
+        self.assertIn('ytsearch', extract.call_args.args[0])
+
+    def test_search_music_uses_invidious_if_ytdlp_returns_nothing(self):
+        expected = [{'id': VIDEO_ID, 'title': 'Song', 'url': 'https://www.youtube.com/watch?v=' + VIDEO_ID}]
+        with patch.object(yb, '_yt_dlp_music_search', return_value=None), \
+             patch.object(yb, '_invidious_search_videos', return_value=expected):
+            result = yb.search_music('song')
+        self.assertEqual(result['videos'], expected)
+
+    def test_page_includes_playlists_theme_listener_and_original_language_hint(self):
+        page = yb.page('test-session-1234')
+        self.assertIn('youtube-music', page)
+        self.assertIn('КИНО', page)
+        self.assertIn('MOLCHAT DOMA', page)
+        self.assertIn('WHITE NIGHT', page)
+        self.assertIn('sos-viewer-theme', page)
+        self.assertIn('sos-viewer-ready', page)
+        self.assertIn('sovietos_music_groups_v1', page)
+        self.assertIn('КИНО', page)
+        self.assertIn('WHITE NIGHT', page)
+
+    def test_music_choice_tiles_use_styled_artist_cards(self):
+        page = yb.page('test-session-1234')
+        self.assertIn('music-deck-head', page)
+        self.assertIn('group-art', page)
+        self.assertIn('group-kino', page)
+        self.assertIn('group-molchat-doma', page)
+        self.assertIn('group-white-night', page)
+        self.assertIn('music-actions', page)
+        self.assertIn('OPEN COLLECTION', yb.page('test-session-1234', language='eng'))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

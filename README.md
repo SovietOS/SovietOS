@@ -1,6 +1,6 @@
-# СОВЕТ-OS (SovietOS) v23
+# СОВЕТ-OS (SovietOS) v25
 
-Retro Soviet terminal workstation with an animated pixel-art assistant, Эр-чан.
+Retro Soviet terminal workstation with an animated pixel-art Floppa caracal mascot.
 Default access code: `1986`. Most of the app uses the Python standard library. The YouTube directory uses `yt-dlp` for channel and video metadata; install it with `pip install -r requirements.txt`.
 
 ## Run locally (Windows)
@@ -41,7 +41,7 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
   channel by name; the search box on the page does the same.
 - YouTube watch / youtu.be / shorts / playlists and Vimeo/direct video links are also supported.
 - Channel lookup uses the maintained `yt-dlp` channel-filter extractor first, then groups ordinary video-search hits by channel ID if YouTube ignores the channel filter. It then tries the configured YouTube Data API / Invidious / YouTube page fallbacks. Video lookup uses `yt-dlp`, the configured Data API, Invidious, YouTube page data and RSS as fallbacks. YouTube can still rate-limit automated requests.
-- YouTube playback uses the official YouTube embed player (`YOUTUBE (ADS POSSIBLE)` and `YOUTUBE DIRECT` sources); ads may appear.
+- YouTube playback tries public Invidious/community frontends first (usually without the YouTube ad player), then offers the official YouTube embed as a clearly labelled fallback (`YOUTUBE (ADS POSSIBLE)` / `YOUTUBE DIRECT`). A public frontend can be down or block playback, so an ad-free result cannot be guaranteed.
 - Optional: set `YOUTUBE_API_KEY` on Render to use the official YouTube Data API as an additional metadata source. Keep it private; do not put it in `static/` files. If lookup fails, open Render → Logs and search for `[YT]`; the server now reports missing `yt-dlp` and extractor/network errors there.
 
 ## Commands
@@ -50,7 +50,7 @@ Type `help` in the terminal. Commands include:
 
 `sysinfo ps uptime whoami date about history lock clear` · `ls pwd cd cat echo` ·
 `browse [anything]` `open <anything>` `yt [name]` `neal` `bookmarks` `connect` `disconnect` ·
-`crt [on|off]` `viewerfx [on|off]` `theme green|amber|ice` `horny` ·
+`lang_set eng|rus` (русский по умолчанию) · `crt [on|off]` `viewerfx [on|off]` `theme green|amber|ice` `horny` `floppa [on|off|toggle]` ·
 `calc` `calc <expr>` `graph [f(x)]` `roll 2d6` `fortune` ·
 `register` `login` `logout` `account` `passwd` (browser-saved accounts).
 
@@ -68,20 +68,13 @@ Both open in VIEWER through commands and work offline (no `connect` needed):
 ## Accounts (name + password, saved in your browser)
 
 `register <name> <password>` creates an account and logs you in; `login`, `logout`, `account` and `passwd <old> <new>` do the rest.
-While logged in, your screen settings (`theme`, `crt`, `viewerfx`, `anime`, `setname`, `horny`) are saved automatically and
+While logged in, your screen settings (`theme`, `crt`, `viewerfx`, `floppa` (legacy `floppy`), `setname`, `horny`) are saved automatically and
 restored after the next unlock or `login`. Names are 3–20 characters (case-insensitive), passwords 6–64.
 
 Everything is stored in this browser's `localStorage` (`static/app.js`): nothing is sent to or kept on the server, so it works on
 Render's free plan and survives restarts and redeploys. Passwords are kept only as salted PBKDF2-SHA256 hashes and are masked in the
 terminal. The trade-offs: accounts do not follow you to another browser or device, clearing the site's data deletes them, and the
 password only keeps other people on the same browser from loading your settings (it is not real security). WebCrypto needs HTTPS or localhost.
-
-## Er-chan
-
-Off by default — type `anime on`. Commands: `anime on|off`, `salute`, `say <text>`,
-`setname <name>`, `horny` (pink neon, she blushes). Sprites are in `static/` and can be
-regenerated with `python3 tools/make_sprites.py`.
-
 
 ## Google sign-in (optional)
 
@@ -99,3 +92,15 @@ Add the exact redirect URI to the OAuth client in Google Cloud. For local testin
 ## Verify / test
 
 From the project folder run `python -m unittest discover -s tests -v`. The included tests check YouTube channel parsing, channel fallback grouping, date/view metadata, the generated Viewer page, and the HTTP routes/session restrictions. These are offline tests; live YouTube results still depend on YouTube and public-source availability.
+
+
+## Music playlists, Floppa and Viewer themes
+
+- The YouTube directory has a **Channels** view and a **Playlists / Music** view.
+- Starter groups search for **КИНО**, **Molchat Doma**, and **White Night / Белая ночь**.
+- The music chooser uses theme-aware poster cards for the three starter collections, with responsive layouts and matching personal-playlist cards.
+- Create personal groups and save tracks to them; personal lists are stored in the browser's local storage.
+- Music searches return metadata only; FakeOS does not download the audio/video files.
+- Automatic captions are off by default (`cc_load_policy=0`), and community players are preferred with an English interface locale. Audio dubbing cannot be forcibly disabled through the YouTube embed or Data APIs: when a video starts with a translated track, use the player settings → Audio track → Original (when available). The embedded player APIs currently expose no supported parameter or method to force that selection. The official player may also follow account audio-language preferences.
+- The old mascot is replaced with a pixel-art **Big Floppa caracal**, visible by default. Use `floppa on`, `floppa off`, or `floppa toggle`; `floppy`, `anime`, and `girl` remain compatibility aliases. The standard `cat <filename>` terminal command is preserved.
+- `green`, `amber`, `ice`, and pink mode changes are sent into FakeOS-built Viewer pages so their chrome follows the selected theme. External websites may retain their own styling.

@@ -309,12 +309,12 @@ def fetch_wikipedia_reader(url):
         extract = html.escape(data.get("extract", "Нет текстового описания."))
         return (
             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>"
-            "body{background:#040b06;color:#4af666;font-family:'Courier New',monospace;padding:24px;line-height:1.6}"
-            ".badge{display:inline-block;border:1px solid #4af666;padding:2px 8px;font-size:12px;margin-bottom:12px}"
-            "h1{border-bottom:1px solid #245c30;padding-bottom:8px;font-size:20px}p{font-size:15px;color:#8aff9c}a{color:#4af666}"
+            "body{background:var(--sos-bg);color:var(--sos-fg);font-family:'Courier New',monospace;padding:24px;line-height:1.6}"
+            ".badge{display:inline-block;border:1px solid var(--sos-fg);padding:2px 8px;font-size:12px;margin-bottom:12px}"
+            "h1{border-bottom:1px solid var(--sos-line);padding-bottom:8px;font-size:20px}p{font-size:15px;color:var(--sos-soft)}a{color:var(--sos-fg)}"
             "</style></head><body><div class=\"badge\">СОВЕТ-OS // WIKIPEDIA READER MODE</div><h1>" + page_title +
-            "</h1><p>" + extract + "</p><hr style=\"border-color:#1a4223;margin-top:24px\"><small>Источник: " +
-            html.escape(url) + "</small></body></html>"
+            "</h1><p>" + extract + "</p><hr style=\"border-color:var(--sos-line);margin-top:24px\"><small>Источник: " +
+            html.escape(url) + "</small><script>" + players._THEME_JS + "</script></body></html>"
         )
     except Exception as exc:
         return players.render_notice("ОШИБКА WIKIPEDIA READER", str(exc), url)
@@ -468,7 +468,7 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
             tele = os_inst.get_telemetry()
             tele.update(prompt=os_inst.prompt(), horny_mode=os_inst.horny_mode,
                         outfit=getattr(os_inst, "outfit_state", "standard"),
-                        er_name=getattr(os_inst, "er_name", "Эр-чан"),
+                        er_name=getattr(os_inst, "er_name", "Floppa"),
                         girl_visible=getattr(os_inst, "girl_visible", True),
                         google_account=_google_profile(sid),
                         google_oauth_configured=google_oauth_configured())
@@ -485,14 +485,17 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
                     return self._send(400, "bad request", "text/plain")
                 return self._proxy(target, "GET", b"", entry=False, sid=sid)
             return self._viewer_entry(target, sid, os_inst)
-        if inner in ("/api/youtube-search", "/api/youtube-channel"):
+        if inner in ("/api/youtube-search", "/api/youtube-channel", "/api/youtube-music"):
             if os_inst.locked or not os_inst.connected:
                 return self._json(403, {"error": "Unlock FakeOS and run connect first."})
             try:
-                if inner.endswith("search"):
+                if inner.endswith("youtube-search"):
                     return self._json(200, youtube_browser.search_channels(qs.get("q", [""])[0]))
-                return self._json(200, youtube_browser.channel_videos(qs.get("id", [""])[0]))
+                if inner.endswith("youtube-channel"):
+                    return self._json(200, youtube_browser.channel_videos(qs.get("id", [""])[0]))
+                return self._json(200, youtube_browser.search_music(qs.get("q", [""])[0]))
             except Exception as exc:
+                print("[YT] HTTP route {} failed: {}".format(inner, str(exc)[:240]), flush=True)
                 return self._json(502, {"error": "YouTube error: " + str(exc)})
 
         if inner.startswith("/static/"):
@@ -537,14 +540,14 @@ class SovietHandler(http.server.BaseHTTPRequestHandler):
         if (parsed_url.hostname or "").lower() == "home.sovietos":      # built-in browser start page
             if not os_inst.connected:
                 return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Введите connect в терминале."))
-            return self._send(200, players.render_browser_home(sid))
+            return self._send(200, players.render_browser_home(sid, os_inst.language))
         youtube_host = (parsed_url.hostname or "").lower()
         if (youtube_host == "youtube.com" or youtube_host.endswith(".youtube.com")) and urllib.parse.parse_qs(parsed_url.query).get("sos_channels") == ["1"]:
             if not os_inst.connected:
                 return self._send(403, players.render_notice("НЕТ СВЯЗИ", "Введите connect в терминале."))
             yt_qs = urllib.parse.parse_qs(parsed_url.query)
             return self._send(200, youtube_browser.page(
-                sid, yt_qs.get("channel", [""])[0], yt_qs.get("q", [""])[0]))
+                sid, yt_qs.get("channel", [""])[0], yt_qs.get("q", [""])[0], os_inst.language))
 
         # videos & special readers
         if players.is_direct_video_url(url) and not url.lower().split("?")[0].endswith(".m3u8"):
@@ -847,7 +850,7 @@ def main():
         print('[YT] ERROR: yt-dlp missing. Run: python -m pip install -r requirements.txt', flush=True)
     print('[YT] YouTube Data API key: ' + ('configured' if os.environ.get('YOUTUBE_API_KEY') else 'not configured (public sources will be used)'), flush=True)
     server = ThreadingHTTPServer(("0.0.0.0", PORT), SovietHandler)
-    print("СОВЕТ-OS // Сервер запущен на http://0.0.0.0:%d (Код доступа: 1986)" % PORT, flush=True)
+    print("СОВЕТ-OS // Сервер запущен на 0.0.0.0:%d (пароль не выводится в журнал)" % PORT, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

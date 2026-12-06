@@ -1,12 +1,13 @@
-# Render Blueprint: push this repo to GitHub, then Render -> New -> Blueprint -> pick the repo.
+# Render Blueprint: push this repository to GitHub, then choose New -> Blueprint in Render.
 services:
   - type: web
     name: sovietos
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt && (cc -O2 -shared -fPIC -o native/libsos.so native/sos.c || true)
+    buildCommand: python -m pip install --upgrade pip && python -m pip install -r requirements.txt && (cc -O2 -shared -fPIC -o native/libsos.so native/sos.c || true)
     startCommand: python3 main.py
     healthCheckPath: /healthz
+    autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.3
