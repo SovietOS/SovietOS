@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from FakeOs import FakeOS
 
 
@@ -14,6 +15,7 @@ class LanguageCommandTests(unittest.TestCase):
         self.assertEqual(system.language, "eng")
         self.assertEqual(result["action"], "language")
         self.assertEqual(result["language"], "eng")
+        self.assertIn("English", result["output"])
         result = system.execute("lang_set rus")
         self.assertEqual(system.language, "rus")
         self.assertEqual(result["language"], "rus")
@@ -29,6 +31,24 @@ class LanguageCommandTests(unittest.TestCase):
         self.assertIn("lang_set eng", system.execute("help")["output"])
         system.execute("lang_set eng")
         self.assertIn("lang_set rus", system.execute("help")["output"])
+
+
+
+    def test_music_command_response_is_english_after_lang_set(self):
+        system = FakeOS()
+        system.connected = True
+        system.execute("lang_set eng")
+        result = system.execute("music kino")
+        self.assertIn("Opening collection: Kino", result["output"])
+        self.assertIn("Kino", result["output"])
+        self.assertEqual(result["action"], "open_url")
+
+    def test_frontend_handles_manual_language_switch_and_persists_it(self):
+        app_js = (Path(__file__).resolve().parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('data.action === "language"', app_js)
+        self.assertIn('saveLanguagePreference(data.language)', app_js)
+        self.assertIn('localStorage.setItem(LANGUAGE_KEY, normalized)', app_js)
+        self.assertIn('openInViewer(currentViewerUrl, { remember: false })', app_js)
 
 
 if __name__ == "__main__":

@@ -170,12 +170,21 @@ document.addEventListener("DOMContentLoaded", () => {
   const termForm = document.getElementById("terminal-form");
   const termInput = document.getElementById("terminal-input");
   const termPrompt = document.getElementById("terminal-prompt");
+  const floppaChatWindow = document.getElementById("floppa-chat-window");
+  const floppaChatLog = document.getElementById("floppa-chat-log");
+  const floppaChatForm = document.getElementById("floppa-chat-form");
+  const floppaChatInput = document.getElementById("floppa-chat-input");
+  const floppaChatStatus = document.getElementById("floppa-chat-status");
+  const floppaChatSend = document.getElementById("floppa-chat-send");
+  let floppaChatMessages = [];
+  let floppaChatBusy = false;
 
   const viewerPanel = document.getElementById("viewer-panel");
   const expandBtn = document.getElementById("viewer-expand-btn");
   const urlForm = document.getElementById("url-form");
   const urlInput = document.getElementById("url-input");
-  const webViewer = document.getElementById("web-viewer");
+  const viewerFrames = [document.getElementById("web-viewer-1"), document.getElementById("web-viewer-2")];
+  let webViewer = viewerFrames[0];
   const viewerPlaceholder = document.getElementById("viewer-placeholder");
   const placeholderTitle = viewerPlaceholder.querySelector("div:not(.placeholder-icon)");
   const placeholderSubtitle = viewerPlaceholder.querySelector("small");
@@ -193,6 +202,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const labels = document.querySelectorAll(".tele-label");
     [en ? "CONNECTION:" : "СВЯЗЬ:", en ? "CPU:" : "ЦП (CPU):", en ? "RAM:" : "ОЗУ (MEM):", en ? "UPTIME:" : "АПТАЙМ:"]
       .forEach((value, i) => { if (labels[i]) labels[i].textContent = value; });
+    document.title = en ? "SOVIET-OS // BESM-1986 WORKSTATION" : "СОВЕТ-OS // БЭСМ-1986 WORKSTATION";
+    const lockEmblem = document.querySelector(".lock-emblem");
+    if (lockEmblem) lockEmblem.textContent = en ? "★ SOVIET-OS // BESM-1986 ★" : "★ СОВЕТ-OS // БЭСМ-1986 ★";
+    const brand = document.querySelector(".brand");
+    if (brand) brand.innerHTML = '<span class="star">★</span> ' + (en ? "SOVIET-OS" : "СОВЕТ-OS") + ' <span class="ver">v1.986</span>';
     const lockSubtitle = document.querySelector(".lock-subtitle");
     const lockHint = document.querySelector(".lock-hint");
     const unlockButton = unlockForm.querySelector("button");
@@ -227,6 +241,28 @@ document.addEventListener("DOMContentLoaded", () => {
     if (external) external.title = en ? "Open in a new tab" : "Открыть в новой вкладке";
     if (maximize) maximize.title = en ? "Maximize viewer" : "Развернуть VIEWER";
     if (maximize) maximize.textContent = maximize.classList.contains("maximized") ? "[ MIN ]" : "[ MAX ]";
+    const msgToggle = document.getElementById("msg-toggle-btn");
+    const msgClose = document.getElementById("messenger-close");
+    const msgClear = document.getElementById("messenger-clear");
+    const msgSend = document.getElementById("messenger-send");
+    const msgInput = document.getElementById("messenger-input");
+    const msgTo = document.getElementById("messenger-to-label");
+    const msgFoot = document.getElementById("messenger-foot");
+    if (msgToggle) { msgToggle.textContent = en ? "[ MSG ]" : "[ ЧАТ ]"; msgToggle.title = en ? "Open local messenger" : "Открыть локальный мессенджер"; }
+    if (msgClose) msgClose.setAttribute("aria-label", en ? "Close messenger" : "Закрыть мессенджер");
+    if (msgClear) msgClear.textContent = en ? "[ CLEAR ]" : "[ ОЧИСТИТЬ ]";
+    if (msgSend) msgSend.textContent = en ? "[ SEND ]" : "[ ОТПРАВИТЬ ]";
+    if (msgInput) msgInput.placeholder = en ? "Write a message…" : "Напишите сообщение…";
+    if (msgTo) msgTo.textContent = en ? "TO" : "КОМУ";
+    if (msgFoot) msgFoot.textContent = en ? "LAST 40 MESSAGES · CLEARS WHEN BROWSER TAB CLOSES" : "ПОСЛЕДНИЕ 40 СООБЩЕНИЙ · ОЧИСТКА ПРИ ЗАКРЫТИИ ВКЛАДКИ БРАУЗЕРА";
+    const floppaToggle = document.getElementById("floppa-ai-toggle");
+    const floppaClose = document.getElementById("floppa-chat-close");
+    const floppaSend = document.getElementById("floppa-chat-send");
+    if (floppaToggle) { floppaToggle.textContent = en ? "[ FLOPPA AI ]" : "[ ФЛОППА AI ]"; floppaToggle.title = en ? "Open chat with Floppa AI" : "Открыть чат с Floppa AI"; }
+    if (floppaClose) floppaClose.setAttribute("aria-label", en ? "Close Floppa chat" : "Закрыть чат Floppa");
+    if (floppaSend) floppaSend.textContent = en ? "[ SEND ]" : "[ ОТПРАВИТЬ ]";
+    if (floppaChatInput) floppaChatInput.placeholder = en ? "Write to Floppa…" : "Напиши Флоппе…";
+    if (floppaChatStatus) floppaChatStatus.textContent = en ? "GEMINI-POWERED MASCOT CHAT" : "ЧАТ С МАСКОТОМ НА GEMINI";
     const outfitBadge = document.getElementById("operator-outfit-badge");
     if (outfitBadge) outfitBadge.textContent = document.body.classList.contains("horny-mode")
       ? (en ? "UNIFORM: BLUSH 💕" : "УНИФОРМА: СМУЩЕНИЕ 💕 (BLUSH)")
@@ -235,6 +271,15 @@ document.addEventListener("DOMContentLoaded", () => {
     if (placeholderTitle && !currentViewerUrl) placeholderTitle.textContent = en ? "SIGNAL GATE STANDBY" : "ШЛЮЗ ОЖИДАНИЯ СИГНАЛА";
     if (placeholderSubtitle && !currentViewerUrl) placeholderSubtitle.textContent = en ? "Videos and pages open inside this window." : "Все видео и страницы открываются строго внутри этого окна";
     er.setLanguage(activeLanguage);
+    if (typeof updateViewerTabLabels === "function") updateViewerTabLabels();
+    if (typeof refreshMessengerIdentity === "function") refreshMessengerIdentity();
+  }
+
+  function saveLanguagePreference(language) {
+    const normalized = language === "eng" ? "eng" : "rus";
+    languagePreferenceSynced = true;
+    applyLanguage(normalized);
+    try { localStorage.setItem(LANGUAGE_KEY, normalized); } catch (e) { /* storage disabled */ }
   }
 
   function syncLanguagePreference(data) {
@@ -245,6 +290,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!languagePreferenceSynced) {
       applyLanguage(desired);
       if (data.locked === false) {
+        // Mark preference sync before the async command returns, so a stale poll
+        // cannot overwrite a user's explicit lang_set command.
         languagePreferenceSynced = true;
         if (desired !== data.language) runSilent("lang_set " + desired).catch(() => {});
         else { try { localStorage.setItem(LANGUAGE_KEY, desired); } catch (e) { /* storage disabled */ } }
@@ -255,14 +302,15 @@ document.addEventListener("DOMContentLoaded", () => {
     try { localStorage.setItem(LANGUAGE_KEY, data.language); } catch (e) { /* storage disabled */ }
   }
   function syncViewerTheme() {
-    try {
-      if (!webViewer || !webViewer.contentWindow) return;
-      webViewer.contentWindow.postMessage({
-        type: "sos-viewer-theme",
-        theme: document.body.getAttribute("data-theme") || "green",
-        horny_mode: document.body.classList.contains("horny-mode")
-      }, window.location.origin);
-    } catch (e) { /* Cross-origin content intentionally keeps its own styling. */ }
+    const payload = {
+      type: "sos-viewer-theme",
+      theme: document.body.getAttribute("data-theme") || "green",
+      horny_mode: document.body.classList.contains("horny-mode")
+    };
+    viewerFrames.forEach((frame) => {
+      try { if (frame && frame.contentWindow) frame.contentWindow.postMessage(payload, window.location.origin); }
+      catch (e) { /* Cross-origin content intentionally keeps its own styling. */ }
+    });
   }
 
   const connDot = document.getElementById("conn-dot");
@@ -329,13 +377,7 @@ document.addEventListener("DOMContentLoaded", () => {
       connDot.className = "status-dot " + (data.connected ? "online" : "offline");
       connText.textContent = activeLanguage === "eng" ? (data.connected ? "ONLINE" : "OFFLINE") : (data.connected ? "ОНЛАЙН" : "ОФФЛАЙН");
       if (!data.connected && lastConnectedState !== false && !currentViewerUrl.startsWith("https://calc.sovietos/")) {
-        webViewer.src = "about:blank";
-        currentViewerUrl = "";
-        viewerHistory = [];
-        viewerHistoryIndex = -1;
-        updateViewerNavButtons();
-        urlInput.value = "";
-        viewerPlaceholder.classList.remove("hidden");
+        resetViewerTabs(true);
         placeholderTitle.textContent = activeLanguage === "eng" ? "CONNECTION DISABLED" : "СОЕДИНЕНИЕ ОТКЛЮЧЕНО";
         placeholderSubtitle.textContent = activeLanguage === "eng" ? "Run connect in the terminal to restore internet access." : "Введите connect в терминале, чтобы снова пользоваться интернетом.";
       } else if (data.connected && lastConnectedState === false) {
@@ -345,12 +387,7 @@ document.addEventListener("DOMContentLoaded", () => {
       lastConnectedState = data.connected;
     }
     if (data.locked === true) {
-      webViewer.src = "about:blank";
-      currentViewerUrl = "";
-      viewerHistory = [];
-      viewerHistoryIndex = -1;
-      updateViewerNavButtons();
-      viewerPlaceholder.classList.remove("hidden");
+      resetViewerTabs(false);
       placeholderTitle.textContent = activeLanguage === "eng" ? "WORKSTATION LOCKED" : "РАБОЧАЯ СТАНЦИЯ ЗАБЛОКИРОВАНА";
       placeholderSubtitle.textContent = activeLanguage === "eng" ? "Enter the password to continue." : "Введите пароль, чтобы продолжить.";
     } else if (!data.connected && !currentViewerUrl) {
@@ -436,6 +473,11 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentViewerUrl = "";
   let viewerHistory = [];
   let viewerHistoryIndex = -1;
+  let activeViewerTab = 0;
+  let viewerTabs = [
+    { url: "", history: [], historyIndex: -1 },
+    { url: "", history: [], historyIndex: -1 }
+  ];
   const HOME_URL = "https://home.sovietos/";
   const YT_DIRECTORY = "https://www.youtube.com/?sos_channels=1";
   const CALC_URL = "https://calc.sovietos/";
@@ -449,76 +491,154 @@ document.addEventListener("DOMContentLoaded", () => {
     neal: "https://neal.fun/", archive: "https://archive.org/", bbc: "https://www.bbc.com/",
     roblox: "https://www.roblox.com/", minecraft: "https://www.minecraft.net/"
   };
-  // Mirrors resolve_browser_input() in FakeOs.py: no full URL needed.
   function resolveBrowserInput(value) {
     const raw = String(value || "").trim();
     if (!raw) return "";
     if (/^https?:\/\/\S+$/i.test(raw)) return raw;
-    // 11-char YouTube video ID, but not an ordinary 11-letter word
     if (/^[a-zA-Z0-9_-]{11}$/.test(raw) && (/[0-9_-]/.test(raw) || /[A-Z]/.test(raw.slice(1)))) {
       return "https://www.youtube.com/watch?v=" + raw;
     }
     if (browserAliases[raw.toLowerCase()]) return browserAliases[raw.toLowerCase()];
     const wiki = raw.match(/^(?:wiki|wikipedia)\s+(.+)$/i);
     if (wiki) return "https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(wiki[1].trim());
-    // A dotted hostname (or localhost) is an address; ordinary words become a search.
     if (/^(localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$/i.test(raw)) return "https://" + raw;
     return "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(raw);
   }
-  // The built-in start page has no real address, so keep the address bar empty for it.
   function displayUrl(url) { return /^https:\/\/(home|calc)\.sovietos\/?(\?.*)?$/i.test(url) ? "" : url; }
+  function setActiveViewerFrame() {
+    webViewer = viewerFrames[activeViewerTab];
+    viewerFrames.forEach((frame, index) => frame.classList.toggle("active", index === activeViewerTab));
+  }
+  function updateViewerTabLabels() {
+    const en = activeLanguage === "eng";
+    viewerTabs.forEach((tab, index) => {
+      const button = document.getElementById("viewer-tab-" + (index + 1));
+      if (!button) return;
+      let label = en ? "NEW TAB" : "НОВАЯ ВКЛАДКА";
+      if (tab.url) {
+        try { label = new URL(tab.url).hostname.replace(/^www\./, "").slice(0, 20); }
+        catch (e) { label = en ? "OPEN PAGE" : "ОТКРЫТАЯ СТРАНИЦА"; }
+      }
+      button.textContent = "[ " + (index + 1) + " ] " + label;
+      button.classList.toggle("active", index === activeViewerTab);
+      button.setAttribute("aria-selected", index === activeViewerTab ? "true" : "false");
+    });
+    const hint = document.getElementById("viewer-tab-hint");
+    if (hint) hint.textContent = en ? "SWITCH · 2 TABS" : "SWITCH · 2 ВКЛАДКИ";
+  }
+  function syncActiveViewerTab() {
+    const tab = viewerTabs[activeViewerTab];
+    tab.url = currentViewerUrl;
+    tab.history = viewerHistory;
+    tab.historyIndex = viewerHistoryIndex;
+    updateViewerTabLabels();
+  }
   function updateViewerNavButtons() {
     if (backBtn) backBtn.disabled = viewerHistoryIndex <= 0;
     if (forwardBtn) forwardBtn.disabled = viewerHistoryIndex < 0 || viewerHistoryIndex >= viewerHistory.length - 1;
   }
   function rememberViewerUrl(url) {
     if (!url) return;
-    if (viewerHistory[viewerHistoryIndex] === url) { updateViewerNavButtons(); return; }
-    viewerHistory = viewerHistory.slice(0, viewerHistoryIndex + 1);
-    viewerHistory.push(url);
-    viewerHistoryIndex = viewerHistory.length - 1;
+    if (viewerHistory[viewerHistoryIndex] !== url) {
+      viewerHistory = viewerHistory.slice(0, viewerHistoryIndex + 1);
+      viewerHistory.push(url);
+      viewerHistoryIndex = viewerHistory.length - 1;
+    }
+    syncActiveViewerTab();
     updateViewerNavButtons();
+  }
+  function viewerFrameUrl(url, index) {
+    return "/__sos/api/proxy?sid=" + encodeURIComponent(SID) + "&entry=1&tab=" + (index + 1) + "&url=" + encodeURIComponent(url);
   }
   function openInViewer(targetUrl, options = {}) {
     const cleanUrl = resolveBrowserInput(targetUrl);
     if (!cleanUrl) return;
+    setActiveViewerFrame();
     urlInput.value = displayUrl(cleanUrl);
     viewerPlaceholder.classList.add("hidden");
     currentViewerUrl = cleanUrl;
     if (options.remember !== false) rememberViewerUrl(cleanUrl);
-    webViewer.src = "/__sos/api/proxy?sid=" + encodeURIComponent(SID) + "&entry=1&url=" + encodeURIComponent(cleanUrl);
+    else syncActiveViewerTab();
+    webViewer.src = viewerFrameUrl(cleanUrl, activeViewerTab);
+  }
+  function switchViewerTab(requestedTab) {
+    const next = requestedTab === 1 || requestedTab === 2
+      ? requestedTab - 1
+      : (1 - activeViewerTab);
+    if (next === activeViewerTab) { updateViewerTabLabels(); return; }
+    syncActiveViewerTab();
+    activeViewerTab = next;
+    setActiveViewerFrame();
+    const tab = viewerTabs[activeViewerTab];
+    currentViewerUrl = tab.url;
+    viewerHistory = tab.history;
+    viewerHistoryIndex = tab.historyIndex;
+    urlInput.value = displayUrl(tab.url);
+    viewerPlaceholder.classList.toggle("hidden", !!tab.url);
+    if (!tab.url) {
+      placeholderTitle.textContent = activeLanguage === "eng" ? "NEW VIEWER TAB" : "НОВАЯ ВКЛАДКА VIEWER";
+      placeholderSubtitle.textContent = activeLanguage === "eng" ? "Open a page in this tab, or type switch to return." : "Откройте страницу в этой вкладке или введите switch для возврата.";
+    }
+    updateViewerNavButtons();
+    updateViewerTabLabels();
+    syncViewerTheme();
+  }
+  function resetViewerTabs(preserveCalc) {
+    viewerTabs = viewerTabs.map((tab) => preserveCalc && /^https:\/\/calc\.sovietos\//i.test(tab.url)
+      ? tab : { url: "", history: [], historyIndex: -1 });
+    if (!viewerTabs[activeViewerTab].url && viewerTabs[1 - activeViewerTab].url) activeViewerTab = 1 - activeViewerTab;
+    viewerTabs.forEach((tab, index) => {
+      if (!tab.url) viewerFrames[index].src = "about:blank";
+    });
+    setActiveViewerFrame();
+    currentViewerUrl = viewerTabs[activeViewerTab].url;
+    viewerHistory = viewerTabs[activeViewerTab].history;
+    viewerHistoryIndex = viewerTabs[activeViewerTab].historyIndex;
+    if (currentViewerUrl && !/^about:blank$/.test(webViewer.src)) {
+      // Leave the live page untouched so an offline calculator can remain open.
+    } else if (currentViewerUrl) {
+      webViewer.src = viewerFrameUrl(currentViewerUrl, activeViewerTab);
+    } else {
+      webViewer.src = "about:blank";
+    }
+    urlInput.value = displayUrl(currentViewerUrl);
+    viewerPlaceholder.classList.toggle("hidden", !!currentViewerUrl);
+    updateViewerNavButtons();
+    updateViewerTabLabels();
   }
 
-  // Keep the address bar and activity timer in sync as the user browses inside VIEWER.
-  function attachFrameActivity() {
+  function attachFrameActivity(frame) {
     try {
-      const frameDoc = webViewer.contentDocument;
+      const frameDoc = frame.contentDocument;
       if (!frameDoc || frameDoc.__sosActivityHooked) return;
       frameDoc.__sosActivityHooked = true;
       ["pointerdown", "pointermove", "keydown", "touchstart", "wheel", "input"].forEach((eventName) => {
         frameDoc.addEventListener(eventName, recordActivity, { passive: true });
       });
-    } catch (e) { /* A truly cross-origin page cannot expose its document. */ }
+    } catch (e) { /* Truly cross-origin pages cannot expose their document. */ }
   }
-  webViewer.addEventListener("load", () => {
-    attachFrameActivity();
-    syncViewerTheme();
-    try {
-      const frame = webViewer.contentWindow;
-      let remote = frame.__SOVIETOS_URL || "";
-      if (!remote) {
-        const frameUrl = new URL(frame.location.href);
-        if (frameUrl.pathname === "/__sos/api/proxy") remote = frameUrl.searchParams.get("url") || "";
-      }
-      if (remote) {
-        currentViewerUrl = remote;
-        urlInput.value = displayUrl(remote);
-        rememberViewerUrl(remote);
-      }
-    } catch (e) { /* A page that escaped the proxy cannot expose its address. */ }
+  viewerFrames.forEach((frame, frameIndex) => {
+    frame.addEventListener("load", () => {
+      attachFrameActivity(frame);
+      try {
+        const remote = frame.contentWindow.__SOVIETOS_URL || "";
+        if (remote) {
+          viewerTabs[frameIndex].url = remote;
+          if (frameIndex === activeViewerTab) {
+            currentViewerUrl = remote;
+            urlInput.value = displayUrl(remote);
+            viewerHistory = viewerTabs[frameIndex].history;
+            viewerHistoryIndex = viewerTabs[frameIndex].historyIndex;
+            rememberViewerUrl(remote);
+          } else updateViewerTabLabels();
+        }
+      } catch (e) { /* A page that escaped the proxy cannot expose its address. */ }
+      syncViewerTheme();
+    });
   });
   window.addEventListener("message", (event) => {
-    if (event.source !== webViewer.contentWindow || event.origin !== window.location.origin) return;
+    const frameIndex = viewerFrames.findIndex((frame) => frame.contentWindow === event.source);
+    if (frameIndex < 0 || event.origin !== window.location.origin) return;
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "sos-viewer-ready") { syncViewerTheme(); return; }
@@ -526,10 +646,15 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const next = new URL(data.url);
       if (next.protocol !== "http:" && next.protocol !== "https:") return;
-      currentViewerUrl = next.href;
-      urlInput.value = displayUrl(next.href);
-      rememberViewerUrl(next.href);
-    } catch (e) { /* Ignore malformed messages from embedded pages. */ }
+      viewerTabs[frameIndex].url = next.href;
+      if (frameIndex === activeViewerTab) {
+        currentViewerUrl = next.href;
+        urlInput.value = displayUrl(next.href);
+        viewerHistory = viewerTabs[frameIndex].history;
+        viewerHistoryIndex = viewerTabs[frameIndex].historyIndex;
+        rememberViewerUrl(next.href);
+      } else updateViewerTabLabels();
+    } catch (e) { /* Ignore malformed messages. */ }
   });
 
   // ---- accounts: name + password, stored only in this browser (localStorage) ----
@@ -553,6 +678,178 @@ document.addEventListener("DOMContentLoaded", () => {
   function accDb() { try { return JSON.parse(localStorage.getItem(ACC_KEY) || "{}") || {}; } catch (e) { return {}; } }
   function accWrite(db) { localStorage.setItem(ACC_KEY, JSON.stringify(db)); }
   function activeAccount() { try { return localStorage.getItem(ACTIVE_KEY) || ""; } catch (e) { return ""; } }
+
+  // Local shared messenger: sessionStorage is scoped to this browser tab and is discarded on tab close.
+  const MESSENGER_KEY = "sos_messenger_session_v1";
+  const messengerWindow = document.getElementById("messenger-window");
+  const messengerLog = document.getElementById("messenger-log");
+  const messengerForm = document.getElementById("messenger-form");
+  const messengerInput = document.getElementById("messenger-input");
+  const messengerRecipient = document.getElementById("messenger-recipient");
+  function loadMessengerMessages() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(MESSENGER_KEY) || "[]");
+      return Array.isArray(saved)
+        ? saved.filter((message) => message && typeof message.text === "string" && typeof message.from === "string" && typeof message.to === "string").slice(-40)
+        : [];
+    } catch (e) { return []; }
+  }
+  let messengerMessages = loadMessengerMessages();
+  function saveMessengerMessages() {
+    messengerMessages = messengerMessages.slice(-40);
+    try { sessionStorage.setItem(MESSENGER_KEY, JSON.stringify(messengerMessages)); } catch (e) { /* private mode: memory-only fallback */ }
+  }
+  // Closing or reloading this workstation tab clears the temporary chat history.
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) { try { sessionStorage.removeItem(MESSENGER_KEY); } catch (e) { /* ignore */ } }
+  });
+  function messengerName() { return activeAccount() || (activeLanguage === "eng" ? "GUEST" : "ГОСТЬ"); }
+  function refreshMessengerIdentity() {
+    const en = activeLanguage === "eng";
+    const identity = document.getElementById("messenger-identity");
+    if (identity) identity.textContent = (en ? "SIGNED IN AS " : "АККАУНТ: ") + messengerName();
+    const heading = document.querySelector(".messenger-head strong");
+    if (heading) heading.textContent = en ? "★ MSG // LOCAL LINE" : "★ ЧАТ // ЛОКАЛЬНАЯ ЛИНИЯ";
+    if (messengerRecipient) {
+      const previous = messengerRecipient.value || "*";
+      const names = Object.values(accDb()).map((record) => record && record.name).filter(Boolean);
+      messengerRecipient.innerHTML = "";
+      const all = document.createElement("option"); all.value = "*"; all.textContent = en ? "ALL LOCAL ACCOUNTS" : "ВСЕ ЛОКАЛЬНЫЕ АККАУНТЫ"; messengerRecipient.appendChild(all);
+      names.forEach((name) => {
+        const option = document.createElement("option"); option.value = name; option.textContent = name;
+        messengerRecipient.appendChild(option);
+      });
+      messengerRecipient.value = ["*", ...names].includes(previous) ? previous : "*";
+    }
+    renderMessenger();
+  }
+  function renderMessenger() {
+    if (!messengerLog) return;
+    const me = messengerName();
+    messengerLog.textContent = "";
+    const visible = messengerMessages.filter((message) => message.to === "*" || message.from === me || message.to === me);
+    if (!visible.length) {
+      const empty = document.createElement("div");
+      empty.className = "messenger-empty";
+      empty.textContent = activeLanguage === "eng"
+        ? "No messages yet. Choose an account or ALL LOCAL ACCOUNTS and send a message."
+        : "Сообщений пока нет. Выберите аккаунт или ВСЕХ и отправьте сообщение.";
+      messengerLog.appendChild(empty);
+      return;
+    }
+    visible.forEach((message) => {
+      const bubble = document.createElement("article");
+      bubble.className = "messenger-message" + (message.from === me ? " mine" : "");
+      const meta = document.createElement("div"); meta.className = "meta";
+      const sender = document.createElement("span"); sender.textContent = message.from + " → " + (message.to === "*" ? (activeLanguage === "eng" ? "ALL" : "ВСЕМ") : message.to);
+      const time = document.createElement("time"); time.textContent = message.time || "";
+      meta.append(sender, time);
+      const body = document.createElement("div"); body.className = "body"; body.textContent = message.text;
+      bubble.append(meta, body); messengerLog.appendChild(bubble);
+    });
+    messengerLog.scrollTop = messengerLog.scrollHeight;
+  }
+  function showMessenger(show) {
+    if (!messengerWindow) return;
+    messengerWindow.classList.toggle("hidden", !show);
+    if (show) { refreshMessengerIdentity(); if (messengerInput) messengerInput.focus(); }
+  }
+  function addMessengerMessage(text) {
+    const clean = String(text || "").trim().slice(0, 500);
+    if (!clean) return;
+    messengerMessages.push({
+      from: messengerName(), to: messengerRecipient ? (messengerRecipient.value || "*") : "*",
+      text: clean, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    });
+    saveMessengerMessages(); renderMessenger();
+  }
+  const messengerToggle = document.getElementById("msg-toggle-btn");
+  if (messengerToggle) messengerToggle.addEventListener("click", () => showMessenger(messengerWindow.classList.contains("hidden")));
+  const messengerClose = document.getElementById("messenger-close");
+  if (messengerClose) messengerClose.addEventListener("click", () => showMessenger(false));
+  const messengerClear = document.getElementById("messenger-clear");
+  if (messengerClear) messengerClear.addEventListener("click", () => { messengerMessages = []; saveMessengerMessages(); renderMessenger(); });
+  if (messengerForm) messengerForm.addEventListener("submit", (event) => {
+    event.preventDefault(); addMessengerMessage(messengerInput.value); messengerInput.value = ""; messengerInput.focus();
+  });
+  refreshMessengerIdentity();
+
+  function renderFloppaChat() {
+    if (!floppaChatLog) return;
+    floppaChatLog.textContent = "";
+    if (!floppaChatMessages.length) {
+      const empty = document.createElement("div");
+      empty.className = "floppa-chat-empty";
+      empty.textContent = activeLanguage === "eng" ? "Hi! I'm Floppa. Ask me something. (^◡^)" : "Привет! Я Флоппа. Спроси меня о чём-нибудь. (^◡^)";
+      floppaChatLog.appendChild(empty);
+      return;
+    }
+    floppaChatMessages.forEach((message) => {
+      const bubble = document.createElement("article");
+      bubble.className = "floppa-chat-message " + (message.role === "user" ? "user" : "assistant");
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = message.role === "user" ? (activeLanguage === "eng" ? "YOU" : "ТЫ") : "FLOPPA";
+      const text = document.createElement("span"); text.textContent = message.text;
+      bubble.append(label, text); floppaChatLog.appendChild(bubble);
+    });
+    if (floppaChatBusy) {
+      const pending = document.createElement("div"); pending.className = "floppa-chat-empty";
+      pending.textContent = activeLanguage === "eng" ? "Floppa is thinking…" : "Флоппа думает…";
+      floppaChatLog.appendChild(pending);
+    }
+    floppaChatLog.scrollTop = floppaChatLog.scrollHeight;
+  }
+  function showFloppaChat(show) {
+    if (!floppaChatWindow) return;
+    floppaChatWindow.classList.toggle("hidden", !show);
+    if (show) {
+      renderFloppaChat();
+      if (floppaChatInput) floppaChatInput.focus();
+      api("/__sos/api/floppa/status").then((response) => response.json()).then((data) => {
+        if (floppaChatStatus) floppaChatStatus.textContent = data.configured
+          ? (activeLanguage === "eng" ? "GEMINI ONLINE · " : "GEMINI ПОДКЛЮЧЁН · ") + (data.model || "")
+          : (activeLanguage === "eng" ? "AI NOT CONFIGURED · SET GEMINI_API_KEY ON SERVER" : "AI НЕ НАСТРОЕН · ДОБАВЬ GEMINI_API_KEY НА СЕРВЕРЕ");
+      }).catch(() => {});
+    }
+  }
+  async function askFloppa(rawText) {
+    const text = String(rawText || "").trim().slice(0, 1200);
+    if (!text || floppaChatBusy) return;
+    showFloppaChat(true);
+    floppaChatMessages.push({ role: "user", text });
+    floppaChatMessages = floppaChatMessages.slice(-20);
+    floppaChatBusy = true;
+    if (floppaChatInput) floppaChatInput.value = "";
+    if (floppaChatSend) floppaChatSend.disabled = true;
+    renderFloppaChat();
+    try {
+      const response = await api("/__sos/api/floppa", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: floppaChatMessages.slice(-10), language: activeLanguage })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.reply) throw new Error(data.error || (activeLanguage === "eng" ? "Floppa could not reply." : "Флоппа не смог ответить."));
+      floppaChatMessages.push({ role: "model", text: data.reply });
+      floppaChatMessages = floppaChatMessages.slice(-20);
+      er.say(data.reply.slice(0, 100), 3800);
+    } catch (error) {
+      floppaChatMessages.push({ role: "model", text: (activeLanguage === "eng" ? "[SYSTEM] " : "[СИСТЕМА] ") + (error && error.message ? error.message : String(error)) });
+    } finally {
+      floppaChatBusy = false;
+      if (floppaChatSend) floppaChatSend.disabled = false;
+      renderFloppaChat();
+      if (floppaChatInput) floppaChatInput.focus();
+    }
+  }
+  const floppaToggleButton = document.getElementById("floppa-ai-toggle");
+  const floppaCloseButton = document.getElementById("floppa-chat-close");
+  if (floppaToggleButton) floppaToggleButton.addEventListener("click", () => showFloppaChat(floppaChatWindow.classList.contains("hidden")));
+  if (floppaCloseButton) floppaCloseButton.addEventListener("click", () => showFloppaChat(false));
+  if (floppaChatForm) floppaChatForm.addEventListener("submit", (event) => {
+    event.preventDefault(); askFloppa(floppaChatInput.value);
+  });
+
   const b64 = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
   const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   async function hashPassword(password, saltB64) {
@@ -611,6 +908,7 @@ document.addEventListener("DOMContentLoaded", () => {
         db[name.toLowerCase()] = { name, salt, hash: await hashPassword(pw, salt), settings: {} };
         accWrite(db);
         localStorage.setItem(ACTIVE_KEY, name);
+        refreshMessengerIdentity();
         settingsInit = settingsReady = true;   // skip the on-unlock restore: this session is already the source of truth
         const st = await api("/__sos/api/state").then((r) => r.json());
         persistSettings(st);
@@ -622,6 +920,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const ok = rec && (await hashPassword(args[1], rec.salt)) === rec.hash;
         if (!ok) return say("Неверное имя или пароль.");
         localStorage.setItem(ACTIVE_KEY, rec.name);
+        refreshMessengerIdentity();
         settingsInit = true;
         await applySettings(rec.settings);
         settingsReady = true;
@@ -630,6 +929,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (c === "logout") {
         if (!active) return say("Вы не вошли в учётную запись.");
         localStorage.removeItem(ACTIVE_KEY);
+        refreshMessengerIdentity();
         return say(active + ": выход выполнен.");
       }
       if (c === "passwd") {
@@ -666,6 +966,9 @@ document.addEventListener("DOMContentLoaded", () => {
         body: JSON.stringify({ command: trimmed })
       });
       const data = await res.json();
+      if (data.action === "language" && (data.language === "eng" || data.language === "rus")) {
+        saveLanguagePreference(data.language);
+      }
       if (data.error) {
         appendLine((activeLanguage === "eng" ? "ERROR: " : "ОШИБКА: ") + data.error);
         return;
@@ -679,6 +982,12 @@ document.addEventListener("DOMContentLoaded", () => {
         openInViewer(data.url);
         er.say(activeLanguage === "eng" ? "Tuning in! 📺" : "Включаю эфир! 📺");
       }
+      if (data.action === "switch_tab") switchViewerTab(data.tab || null);
+      if (data.action === "open_messenger") showMessenger(true);
+      if (data.action === "close_messenger") showMessenger(false);
+      if (data.action === "clear_messenger") { messengerMessages = []; saveMessengerMessages(); renderMessenger(); }
+      if (data.action === "open_floppa_chat") showFloppaChat(true);
+      if (data.action === "floppa_ask") askFloppa(data.prompt || "");
       if (data.action === "er_salute") er.salute();
       if (data.action === "er_say" && data.text) er.say(data.text, 3500);
       if (data.action === "open_external" && data.url) {
@@ -695,6 +1004,9 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (data.prompt) termPrompt.textContent = data.prompt;
       if (data.telemetry) { updateTelemetry(data.telemetry); persistSettings(data.telemetry); }
+      if (data.action === "language" && currentViewerUrl && currentViewerUrl.includes("sos_channels=1")) {
+        openInViewer(currentViewerUrl, { remember: false });
+      }
       lastCmdDoneAt = Date.now();
     } catch (err) {
       appendLine("ОШИБКА СВЯЗИ С ЯДРОМ СОВЕТ-OS.");
@@ -774,6 +1086,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (backBtn) backBtn.addEventListener("click", () => {
     if (viewerHistoryIndex > 0) {
       viewerHistoryIndex -= 1;
+      syncActiveViewerTab();
       updateViewerNavButtons();
       openInViewer(viewerHistory[viewerHistoryIndex], { remember: false });
     }
@@ -781,13 +1094,18 @@ document.addEventListener("DOMContentLoaded", () => {
   if (forwardBtn) forwardBtn.addEventListener("click", () => {
     if (viewerHistoryIndex < viewerHistory.length - 1) {
       viewerHistoryIndex += 1;
+      syncActiveViewerTab();
       updateViewerNavButtons();
       openInViewer(viewerHistory[viewerHistoryIndex], { remember: false });
     }
   });
   if (extBtn) extBtn.addEventListener("click", () => { if (currentViewerUrl) window.open(currentViewerUrl, "_blank", "noopener"); });
 
+  document.querySelectorAll("[data-viewer-tab]").forEach((button) => {
+    button.addEventListener("click", () => switchViewerTab(Number(button.dataset.viewerTab) + 1));
+  });
   updateViewerNavButtons();
+  updateViewerTabLabels();
 
   // URL Bar Submit
   urlForm.addEventListener("submit", (e) => {

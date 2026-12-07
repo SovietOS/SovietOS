@@ -1,4 +1,4 @@
-# СОВЕТ-OS (SovietOS) v25
+# СОВЕТ-OS (SovietOS) v27
 
 Retro Soviet terminal workstation with an animated pixel-art Floppa caracal mascot.
 Default access code: `1986`. Most of the app uses the Python standard library. The YouTube directory uses `yt-dlp` for channel and video metadata; install it with `pip install -r requirements.txt`.
@@ -26,7 +26,7 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
   and plain words (searched with DuckDuckGo; the start page also offers Bing and Wikipedia) all work.
   `browse <anything>` / `open <anything>` in the terminal and the Viewer address bar use the same rules
   (`resolve_browser_input()` in `FakeOs.py`, mirrored in `static/app.js`).
-- Viewer includes back, forward, reload and open-in-new-tab controls. The built-in proxy supports
+- Viewer includes two internal tabs (switch with `switch`, `switch 1` or `switch 2`), plus back, forward and reload controls. The built-in proxy supports
   normal links, relative assets, many fetch/XHR requests, redirects and a session-scoped upstream
   cookie jar. `disconnect` blocks further proxied browsing and clears the active Viewer page.
 - Some sites may still fail because of bot checks, WebSockets, complex authentication, or site-specific
@@ -46,13 +46,13 @@ Set `FAKEOS_LOCK_PASSWORD` to replace the default startup/lock password.
 
 ## Commands
 
-Type `help` in the terminal. Commands include:
+Type `help` in the terminal. `lang_set eng` switches the workstation and built-in YouTube directory to English; `lang_set rus` switches them to Russian. Russian is the first-run default, and the browser remembers your selection. Commands include:
 
 `sysinfo ps uptime whoami date about history lock clear` · `ls pwd cd cat echo` ·
-`browse [anything]` `open <anything>` `yt [name]` `neal` `bookmarks` `connect` `disconnect` ·
-`lang_set eng|rus` (русский по умолчанию) · `crt [on|off]` `viewerfx [on|off]` `theme green|amber|ice` `horny` `floppa [on|off|toggle]` ·
+`browse [anything]` `open <anything>` `switch [1|2]` `yt [name]` `msg` `msg clear` `music` `music kino` `music molchat doma` `music white night` `neal` `bookmarks` `connect` `disconnect` ·
+`lang_set eng|rus` (русский по умолчанию; выбор сохраняется в этом браузере) · `crt [on|off]` `viewerfx [on|off]` `theme green|amber|ice` `horny` `floppa [on|off|toggle]` ·
 `calc` `calc <expr>` `graph [f(x)]` `roll 2d6` `fortune` ·
-`register` `login` `logout` `account` `passwd` (browser-saved accounts).
+`register` `login` `logout` `account` `passwd` (browser-saved accounts). `switch` toggles between two Viewer tabs or selects one with `switch 1` / `switch 2`. `msg` opens the local messenger; it can send direct messages between accounts saved in the same browser, keeps only the newest 40 messages, stores them only for the current browser tab session, and clears when that tab is closed or reloaded. `msg clear` clears the chat immediately.
 
 ## Calculator and graph mode
 
@@ -76,6 +76,19 @@ Render's free plan and survives restarts and redeploys. Passwords are kept only 
 terminal. The trade-offs: accounts do not follow you to another browser or device, clearing the site's data deletes them, and the
 password only keeps other people on the same browser from loading your settings (it is not real security). WebCrypto needs HTTPS or localhost.
 
+## Floppa AI (optional Gemini API)
+
+Use `floppa chat` to open the chat window or `floppa ask <question>` from the terminal. The integration uses Google's Gemini Interactions REST API from the Python server; the API key is never sent to the browser. The default model is `gemini-3.8-flash`.
+
+To enable it on Render, open your service → **Environment** and add:
+
+- `GEMINI_API_KEY` — your key from Google AI Studio (keep it secret; do not put it in `static/`, HTML, JavaScript, GitHub, or this ZIP).
+- `GEMINI_MODEL` — optional; defaults to `gemini-3.8-flash`.
+
+Save the environment settings and redeploy/restart the service. Without an API key the rest of FakeOS still works; Floppa's chat window explains that Gemini is not configured. Requests are limited to 12 per session per minute and send at most the last 10 short messages.
+
+The integration follows Google's [Gemini API Interactions REST documentation](https://ai.google.dev/gemini-api/docs/get-started).
+
 ## Google sign-in (optional)
 
 Google sign-in uses Google's OAuth page in the normal browser window; it is deliberately not proxied or embedded. This prevents Google passwords and authentication cookies from passing through the FakeOS Viewer and avoids embedded reCAPTCHA invalid-domain errors. The connected profile is stored in the running FakeOS server process for that session. A reCAPTCHA site key is not an OAuth Client ID.
@@ -96,11 +109,16 @@ From the project folder run `python -m unittest discover -s tests -v`. The inclu
 
 ## Music playlists, Floppa and Viewer themes
 
-- The YouTube directory has a **Channels** view and a **Playlists / Music** view.
-- Starter groups search for **КИНО**, **Molchat Doma**, and **White Night / Белая ночь**.
+- Type `music` in the terminal to open the **Playlists / Music** view directly in VIEWER. Use `music kino`, `music molchat doma`, or `music white night` to open a specific collection. The command requires `connect`.
+- The YouTube directory has a **Channels** view and a **Playlists / Music** view. Starter groups search for **КИНО**, **Molchat Doma**, and **White Night / Белая ночь**.
 - The music chooser uses theme-aware poster cards for the three starter collections, with responsive layouts and matching personal-playlist cards.
 - Create personal groups and save tracks to them; personal lists are stored in the browser's local storage.
 - Music searches return metadata only; FakeOS does not download the audio/video files.
-- Automatic captions are off by default (`cc_load_policy=0`), and community players are preferred with an English interface locale. Audio dubbing cannot be forcibly disabled through the YouTube embed or Data APIs: when a video starts with a translated track, use the player settings → Audio track → Original (when available). The embedded player APIs currently expose no supported parameter or method to force that selection. The official player may also follow account audio-language preferences.
+- Captions are off by default (`cc_load_policy=0`) and yt-dlp skips auto-translated subtitle extraction. The player interface follows `lang_set eng|rus`. YouTube may still choose a dubbed audio track according to its own account/player settings; FakeOS does not display a translation warning or control YouTube's audio-track selection.
 - The old mascot is replaced with a pixel-art **Big Floppa caracal**, visible by default. Use `floppa on`, `floppa off`, or `floppa toggle`; `floppy`, `anime`, and `girl` remain compatibility aliases. The standard `cat <filename>` terminal command is preserved.
 - `green`, `amber`, `ice`, and pink mode changes are sent into FakeOS-built Viewer pages so their chrome follows the selected theme. External websites may retain their own styling.
+
+
+## Wikipedia and bookmarks
+
+`wikipedia` opens the Wikipedia reader; `wiki <search terms>` and the search form use the MediaWiki API. Article navigation remains inside VIEWER. `bookmarks`, `bm`, and `mb` are aliases for the bookmark list.

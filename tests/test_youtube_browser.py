@@ -129,7 +129,6 @@ class YouTubeMetadataTests(unittest.TestCase):
         self.assertIn("API+'youtube-channel?", html)
         self.assertIn('ПРОСМОТРЫ', html)
         self.assertNotIn('class="thumb" src', html)
-        self.assertIn('NO-ADS PLAYER', html)
 
     def test_music_search_normalizes_ytdlp_metadata_without_downloading(self):
         info = {'entries': [{
@@ -174,6 +173,21 @@ class YouTubeMetadataTests(unittest.TestCase):
         self.assertIn('group-white-night', page)
         self.assertIn('music-actions', page)
         self.assertIn('OPEN COLLECTION', yb.page('test-session-1234', language='eng'))
+
+    def test_music_tab_and_group_are_selected_from_url(self):
+        page = yb.page('test-session-1234', initial_tab='playlists', initial_group='kino')
+        self.assertIn('const INITIAL_TAB="playlists"', page)
+        self.assertIn('const INITIAL_GROUP="kino"', page)
+        self.assertIn("openGroup(INITIAL_GROUP)", page)
+
+    def test_english_music_page_localizes_controls_and_dynamic_messages(self):
+        page = yb.page('test-session-1234', language='eng', initial_tab='playlists')
+        for visible in ('Music groups and playlists', 'CREATE PLAYLIST', 'SEARCH TRACKS', 'Soviet rock · Viktor Tsoi', 'Searching tracks for ', 'BACK TO CHANNELS'):
+            self.assertIn(visible, page)
+        self.assertNotIn('КАТАЛОГ МУЗЫКИ / MUSIC COLLECTIONS', page)
+        self.assertNotIn('Попробуйте другое название.', page)
+        self.assertNotIn('Ничего не найдено.', page)
+        self.assertIn('Белая ночь русская песня', page)  # search stays Russian to find the original track
 
 
 if __name__ == '__main__':

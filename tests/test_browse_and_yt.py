@@ -88,6 +88,22 @@ class CommandTests(unittest.TestCase):
         r = self.os.execute("yt abylit")
         self.assertTrue(r["url"].endswith("&q=Abylit"))
 
+    def test_music_command_opens_music_tab_and_specific_groups(self):
+        result = self.os.execute("music")
+        self.assertEqual(result["action"], "open_url")
+        self.assertIn("sos_channels=1&tab=playlists", result["url"])
+        self.assertIn("music kino", self.os.execute("help")["output"])
+        kino = self.os.execute("music kino")
+        self.assertIn("tab=playlists", kino["url"])
+        self.assertIn("group=kino", kino["url"])
+        molchat = self.os.execute("music molchat doma")
+        self.assertIn("group=molchat-doma", molchat["url"])
+
+    def test_music_command_requires_connection(self):
+        self.os.connected = False
+        result = self.os.execute("music")
+        self.assertIsNone(result["action"])
+
     def test_featured_list_is_only_abylit(self):
         self.assertEqual([c["title"] for c in yb.FEATURED_CHANNELS], ["Abylit"])
 
@@ -142,11 +158,44 @@ class PageRouteTests(unittest.TestCase):
         self.assertNotIn("</script><b>", page)       # injected markup must be escaped
         self.assertIn("\\u003c/script>", page)
 
+    def test_music_command_route_opens_playlist_tab_and_kino_group(self):
+        page = self.entry(YT_DIRECTORY_URL + "&tab=playlists&group=kino")
+        self.assertIn('const INITIAL_TAB="playlists"', page)
+        self.assertIn('const INITIAL_GROUP="kino"', page)
+        self.assertIn("if(INITIAL_TAB==='playlists')", page)
+
+    def test_music_tab_opens_all_groups_without_command_arguments(self):
+        page = self.entry(YT_DIRECTORY_URL + "&tab=playlists")
+        self.assertIn('const INITIAL_TAB="playlists"', page)
+        self.assertIn("showPlaylistHome()", page)
+
+    def test_music_command_url_opens_music_screen_inside_viewer(self):
+        session = web_app.get_os(self.sid)
+        session.connected = True
+        session.locked = False
+        result = session.execute("music kino")
+        page = self.entry(result["url"])
+        self.assertIn('const INITIAL_TAB="playlists"', page)
+        self.assertIn('const INITIAL_GROUP="kino"', page)
+
+    def test_server_renders_youtube_music_page_in_selected_english_language(self):
+        session = web_app.get_os(self.sid)
+        previous = session.language
+        session.language = "eng"
+        try:
+            page = self.entry(YT_DIRECTORY_URL + "&tab=playlists")
+            self.assertIn("Music groups and playlists", page)
+            self.assertIn("CREATE PLAYLIST", page)
+            self.assertNotIn("ПЛЕЙЛИСТЫ / МУЗЫКА", page)
+        finally:
+            session.language = previous
+
     def test_directory_page_script_is_valid_javascript(self):
         if not shutil.which("node"):
             self.skipTest("node is not installed")
         page = self.entry(YT_DIRECTORY_URL)
-        open("/tmp/_yt_page.js", "w", encoding="utf-8").write("\n".join(re.findall(r"<script>(.*?)</script>", page, re.S)))
+        with open("/tmp/_yt_page.js", "w", encoding="utf-8") as script_file:
+            script_file.write("\n".join(re.findall(r"<script>(.*?)</script>", page, re.S)))
         subprocess.run(["node", "--check", "/tmp/_yt_page.js"], check=True)
 
     def test_home_requires_connection(self):

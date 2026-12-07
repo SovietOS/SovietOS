@@ -60,6 +60,8 @@
         <button id="google-login-btn" class="crt-btn google-auth-btn" title="Sign in using Google's secure OAuth page">[ GOOGLE LOGIN ]</button>
         <span id="google-account-label" class="google-account-label hidden"></span>
         <button id="google-logout-btn" class="crt-btn hidden" title="Sign out of Google">[ LOGOUT ]</button>
+        <button id="floppa-ai-toggle" class="crt-btn" title="Открыть чат с Floppa AI">[ FLOPPA AI ]</button>
+        <button id="msg-toggle-btn" class="crt-btn" title="Открыть локальный мессенджер">[ MSG ]</button>
         <button id="lock-btn" class="crt-btn" title="Заблокировать">[ БЛОК ]</button>
       </div>
     </header>
@@ -97,6 +99,11 @@
             <button id="viewer-expand-btn" class="crt-btn">[ MAX ]</button>
           </div>
         </div>
+        <div class="viewer-tab-strip" role="tablist" aria-label="VIEWER tabs">
+          <button type="button" class="viewer-tab active" id="viewer-tab-1" data-viewer-tab="0" role="tab" aria-selected="true">[ 1 ] TAB 1</button>
+          <button type="button" class="viewer-tab" id="viewer-tab-2" data-viewer-tab="1" role="tab" aria-selected="false">[ 2 ] TAB 2</button>
+          <span id="viewer-tab-hint" class="viewer-tab-hint">SWITCH · 2 TABS</span>
+        </div>
         <form id="url-form" class="url-bar">
           <input type="text" id="url-input" placeholder="Введите адрес или поисковый запрос…" autocomplete="off" spellcheck="false">
           <button type="submit" class="crt-btn">ОТКРЫТЬ</button>
@@ -110,7 +117,8 @@
           <button type="button" class="preset-btn" data-url="https://neal.fun/" title="Открывает neal.fun внутри VIEWER">neal.fun</button>
         </div>
         <div class="iframe-wrapper">
-          <iframe id="web-viewer" src="about:blank" referrerpolicy="origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe>
+          <iframe id="web-viewer-1" class="viewer-frame active" title="Viewer tab 1" src="about:blank" referrerpolicy="origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe>
+          <iframe id="web-viewer-2" class="viewer-frame" title="Viewer tab 2" src="about:blank" referrerpolicy="origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe>
           <div id="viewer-placeholder" class="viewer-placeholder">
             <div class="placeholder-icon">◈</div>
             <div>ШЛЮЗ ОЖИДАНИЯ СИГНАЛА</div>
@@ -120,6 +128,41 @@
       </section>
     </main>
   </div>
+
+  <!-- Local session messenger: shared by browser-stored FakeOS accounts; sessionStorage clears on tab close. -->
+  <section id="messenger-window" class="messenger-window hidden" aria-label="SovietOS messenger">
+    <header class="messenger-head">
+      <div><strong>★ MSG // LOCAL LINE</strong><small id="messenger-identity">GUEST</small></div>
+      <button type="button" id="messenger-close" class="crt-btn" aria-label="Close messenger">[ × ]</button>
+    </header>
+    <div class="messenger-toolbar">
+      <label for="messenger-recipient" id="messenger-to-label">TO</label>
+      <select id="messenger-recipient"><option value="*">ALL LOCAL ACCOUNTS</option></select>
+      <button type="button" id="messenger-clear" class="crt-btn">[ CLEAR ]</button>
+    </div>
+    <div id="messenger-log" class="messenger-log" aria-live="polite"></div>
+    <form id="messenger-form" class="messenger-compose">
+      <input id="messenger-input" type="text" maxlength="500" autocomplete="off" placeholder="Write a message…" aria-label="Message">
+      <button type="submit" class="crt-btn" id="messenger-send">[ SEND ]</button>
+    </form>
+    <footer id="messenger-foot" class="messenger-foot">LAST 40 MESSAGES · CLEARS WHEN BROWSER TAB CLOSES</footer>
+  </section>
+
+  <!-- Optional Gemini-powered Floppa chat. API credentials are server-side only. -->
+  <section id="floppa-chat-window" class="floppa-chat-window hidden" aria-label="Floppa AI chat">
+    <header class="floppa-chat-head">
+      <div><strong>★ FLOPPA AI // GEMINI</strong><small id="floppa-chat-status">LOCAL MASCOT · AI NOT CONFIGURED</small></div>
+      <button type="button" id="floppa-chat-close" class="crt-btn" aria-label="Close Floppa chat">[ × ]</button>
+    </header>
+    <div id="floppa-chat-log" class="floppa-chat-log" aria-live="polite">
+      <div class="floppa-chat-empty">Привет! Я Флоппа. Спроси меня о чём-нибудь. (^◡^)</div>
+    </div>
+    <form id="floppa-chat-form" class="floppa-chat-compose">
+      <input id="floppa-chat-input" type="text" maxlength="1200" autocomplete="off" placeholder="Напиши Флоппе…" aria-label="Message Floppa">
+      <button type="submit" class="crt-btn" id="floppa-chat-send">[ SEND ]</button>
+    </form>
+    <footer id="floppa-chat-foot" class="floppa-chat-foot">CHAT STAYS IN MEMORY ONLY · GEMINI KEY NEVER LEAVES SERVER</footer>
+  </section>
 
   <!-- FLOPPA: pixel-art Big Floppa / caracal mascot. `floppa off` hides it. -->
   <div id="er-assistant" class="cat-dock" aria-hidden="true">

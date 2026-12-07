@@ -376,12 +376,10 @@ html, body {
   min-height: 0;
 }
 
-#web-viewer {
-  width: 100%;
-  height: 100%;
-  border: none;
-  display: block;
+#web-viewer-1,#web-viewer-2,.viewer-frame {
+  position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:var(--viewer-stage-bg)
 }
+.viewer-frame.active{display:block}
 
 .viewer-placeholder {
   position: absolute;
@@ -499,3 +497,46 @@ body.horny-mode .outfit-badge {
 .viewer-panel{border-color:var(--border-green)}
 .viewer-panel .mini-btn,.viewer-panel .preset-btn,.viewer-panel .crt-btn{background:var(--viewer-button-bg);border-color:var(--border-green);color:var(--phosphor)}
 .viewer-panel .mini-btn:hover,.viewer-panel .preset-btn:hover,.viewer-panel .crt-btn:hover{background:var(--phosphor);color:var(--bg-dark)}
+
+/* Two persistent-in-page VIEWER tabs */
+.viewer-tab-strip{display:flex;align-items:center;gap:6px;padding:5px 8px;background:var(--viewer-toolbar-bg);border-bottom:1px solid var(--border-green);min-width:0}
+.viewer-tab{min-width:92px;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 10px;background:var(--viewer-button-bg);border:1px solid var(--border-green);color:var(--phosphor-dim);font:inherit;font-size:11px;cursor:pointer}
+.viewer-tab:hover,.viewer-tab.active{background:var(--phosphor);color:var(--bg-dark);border-color:var(--phosphor);box-shadow:0 0 9px var(--phosphor-glow)}
+.viewer-tab-hint{margin-left:auto;color:var(--phosphor-dim);font-size:10px;white-space:nowrap}
+
+/* Compact, local-only messenger */
+.messenger-window{position:fixed;right:18px;bottom:18px;z-index:7600;width:min(360px,calc(100vw - 28px));height:min(440px,calc(100vh - 40px));display:flex;flex-direction:column;background:var(--panel-bg);border:1px solid var(--phosphor);box-shadow:0 12px 42px rgba(0,0,0,.7),0 0 18px var(--phosphor-glow);color:var(--phosphor)}
+.messenger-window.hidden{display:none}
+.messenger-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;background:var(--viewer-panel-head-bg);border-bottom:1px solid var(--border-green)}
+.messenger-head strong{display:block;font-size:12px;letter-spacing:.5px}.messenger-head small{display:block;font-size:10px;color:var(--phosphor-dim);margin-top:3px}
+.messenger-toolbar{display:flex;align-items:center;gap:6px;padding:7px 8px;border-bottom:1px solid var(--border-green);font-size:10px;color:var(--phosphor-dim)}
+.messenger-toolbar select{min-width:0;flex:1;background:var(--viewer-input-bg);border:1px solid var(--border-green);color:var(--phosphor);font:inherit;padding:5px}
+.messenger-log{flex:1;min-height:0;overflow:auto;padding:9px;background:var(--terminal-bg);display:flex;flex-direction:column;gap:7px}
+.messenger-empty{color:var(--phosphor-dim);font-size:11px;text-align:center;margin:auto;line-height:1.6}
+.messenger-message{max-width:92%;align-self:flex-start;border:1px solid var(--border-green);background:var(--viewer-toolbar-bg);padding:6px 8px;overflow-wrap:anywhere;font-size:12px;line-height:1.4}
+.messenger-message.mine{align-self:flex-end;border-color:var(--phosphor);background:var(--viewer-button-bg)}
+.messenger-message .meta{display:flex;gap:8px;justify-content:space-between;color:var(--phosphor-dim);font-size:9px;margin-bottom:3px}
+.messenger-message .body{white-space:pre-wrap}
+.messenger-compose{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border-green);background:var(--viewer-toolbar-bg)}
+.messenger-compose input{min-width:0;flex:1;background:var(--viewer-input-bg);border:1px solid var(--border-green);color:var(--phosphor);padding:7px 8px;font:inherit;font-size:12px;outline:none}
+.messenger-compose input:focus{border-color:var(--phosphor);box-shadow:0 0 0 1px var(--phosphor-glow)}
+.messenger-foot{padding:5px 8px;border-top:1px solid var(--border-green);color:var(--phosphor-dim);font-size:9px;text-align:center;background:var(--viewer-panel-head-bg)}
+@media(max-width:700px){.viewer-tab-hint{display:none}.viewer-tab{min-width:0;flex:1}.messenger-window{right:10px;bottom:10px;width:calc(100vw - 20px);height:min(420px,calc(100vh - 24px))}}
+
+
+/* Floppa Gemini assistant — same CRT phosphor theme as the workstation. */
+.floppa-chat-window{position:fixed;left:18px;bottom:18px;z-index:7700;width:min(380px,calc(100vw - 28px));height:min(500px,calc(100vh - 40px));display:flex;flex-direction:column;background:var(--panel-bg);border:1px solid var(--phosphor);box-shadow:0 12px 42px rgba(0,0,0,.72),0 0 18px var(--phosphor-glow);color:var(--phosphor)}
+.floppa-chat-window.hidden{display:none}
+.floppa-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;background:var(--viewer-panel-head-bg);border-bottom:1px solid var(--border-green)}
+.floppa-chat-head strong{display:block;font-size:12px;letter-spacing:.5px}.floppa-chat-head small{display:block;font-size:9px;color:var(--phosphor-dim);margin-top:3px}
+.floppa-chat-log{flex:1;min-height:0;overflow:auto;padding:10px;background:var(--terminal-bg);display:flex;flex-direction:column;gap:8px}
+.floppa-chat-empty{margin:auto;text-align:center;color:var(--phosphor-dim);font-size:11px;line-height:1.6}
+.floppa-chat-message{max-width:94%;align-self:flex-start;border:1px solid var(--border-green);background:var(--viewer-toolbar-bg);padding:7px 9px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.45}
+.floppa-chat-message.user{align-self:flex-end;border-color:var(--phosphor);background:var(--viewer-button-bg)}
+.floppa-chat-message .label{display:block;font-size:9px;color:var(--phosphor-dim);margin-bottom:3px;letter-spacing:.4px}
+.floppa-chat-compose{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border-green);background:var(--viewer-toolbar-bg)}
+.floppa-chat-compose input{min-width:0;flex:1;background:var(--viewer-input-bg);border:1px solid var(--border-green);color:var(--phosphor);padding:8px;font:inherit;font-size:12px;outline:none}
+.floppa-chat-compose input:focus{border-color:var(--phosphor);box-shadow:0 0 0 1px var(--phosphor-glow)}
+.floppa-chat-compose button:disabled{opacity:.55;cursor:wait}
+.floppa-chat-foot{padding:5px 8px;border-top:1px solid var(--border-green);color:var(--phosphor-dim);font-size:9px;text-align:center;background:var(--viewer-panel-head-bg)}
+@media(max-width:700px){.floppa-chat-window{left:10px;bottom:10px;width:calc(100vw - 20px);height:min(440px,calc(100vh - 24px))}}

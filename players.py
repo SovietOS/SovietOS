@@ -143,7 +143,7 @@ document.addEventListener('keydown',function(e){
 """
 
 
-def render_direct_video_player(video_url):
+def render_direct_video_player(video_url, language="rus"):
     safe = html.escape(video_url, quote=True)
     name = html.escape(urllib.parse.unquote(video_url.split("?")[0].rsplit("/", 1)[-1]) or "видео")
     body = (
@@ -158,7 +158,12 @@ def render_direct_video_player(video_url):
         '<div class="overlay" id="ov"><div class="spin"></div><div id="msg">ЗАГРУЗКА СИГНАЛА…</div></div>'
         '<div class="scan"></div></div>'
     )
-    return _page("Video", body, script=_DIRECT_JS)
+    page = _page("Video", body, script=_DIRECT_JS)
+    if language == "eng":
+        page = page.replace('<html lang="ru">', '<html lang="en">')
+        for source, target in (("ВИДЕОПОТОК", "VIDEO STREAM"), ("СКОРОСТЬ:", "SPEED:"), ("ЦИКЛ", "LOOP"), ("ЭКРАН", "FULL SCREEN"), ("ЗАГРУЗКА СИГНАЛА…", "LOADING STREAM…"), ("БУФЕРИЗАЦИЯ…", "BUFFERING…"), ("ОШИБКА ВОСПРОИЗВЕДЕНИЯ", "PLAYBACK ERROR"), ("ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ ИЛИ ФАЙЛ НЕДОСТУПЕН", "FORMAT NOT SUPPORTED OR FILE UNAVAILABLE")):
+            page = page.replace(source, target)
+    return page
 
 
 # --------------------------------------------------------------------------------------
@@ -167,112 +172,97 @@ def render_direct_video_player(video_url):
 _EMBED_JS = """
 (function(){
 var frame=document.getElementById('fr'),ov=document.getElementById('ov'),msg=document.getElementById('msg'),
-    hint=document.getElementById('hint'),btns=[].slice.call(document.querySelectorAll('.ch'));
-var idx=0,timer=null;
+    btns=[].slice.call(document.querySelectorAll('.ch'));
+var idx=0;
 function load(i){
+  if(!btns.length)return;
   idx=i;btns.forEach(function(b,j){b.classList.toggle('active',j===i)});
-  ov.classList.remove('hidden','err');msg.textContent='ЗАГРУЗКА КАНАЛА '+(i+1)+'…';hint.textContent='';
+  ov.classList.remove('hidden','err');
+  msg.textContent=(document.documentElement.lang==='en'?'LOADING SOURCE ':'ЗАГРУЗКА ИСТОЧНИКА ')+(i+1)+'…';
   frame.src=btns[i].dataset.src;
-  clearTimeout(timer);
-  timer=setTimeout(function(){
-    hint.textContent='Если проигрыватель недоступен, выберите другой источник. В официальном YouTube возможна реклама.';
-  },9000);
 }
-frame.addEventListener('load',function(){setTimeout(function(){ov.classList.add('hidden')},400)});
+frame.addEventListener('load',function(){setTimeout(function(){ov.classList.add('hidden')},350)});
 btns.forEach(function(b,i){b.onclick=function(){load(i)}});
 document.getElementById('next').onclick=function(){load((idx+1)%btns.length)};
 document.getElementById('reload').onclick=function(){load(idx)};
 document.getElementById('fs').onclick=function(){
-  var s=document.getElementById('stage');
-  if(document.fullscreenElement){document.exitFullscreen()}else if(s.requestFullscreen){s.requestFullscreen()}
+  var st=document.getElementById('stage');
+  if(document.fullscreenElement){document.exitFullscreen()}else if(st.requestFullscreen){st.requestFullscreen()}
 };
 load(0);
 })();
 """
 
 
-def _embed_page(title, label, sources, external_url, no_ads_url=None, note=None):
-    """sources: list of (button_label, embed_url)."""
+def _embed_page(title, label, sources, external_url=None, no_ads_url=None, note=None, language="rus"):
+    """Render a small player shell with only the source buttons explicitly supplied."""
     btns = "".join(
         '<button class="btn ch" data-src="' + html.escape(u, quote=True) + '">' + html.escape(l) + "</button>"
         for l, u in sources
     )
+    external = (
+        '<a class="btn" style="text-decoration:none" href="' + html.escape(external_url, quote=True) +
+        '" target="_blank" rel="noopener noreferrer">↗ YOUTUBE</a>'
+        if external_url else ""
+    )
     body = (
         '<div class="bar"><span class="title">★ ВНУТРЕННИЙ ТЕЛЕКАНАЛ // ' + html.escape(label) + "</span>"
         '<div class="grp"><span>КАНАЛ:</span>' + btns +
-        '<button class="btn" id="next" title="Следующий канал">↻ ДРУГОЙ</button>'
+        '<button class="btn" id="next" title="Следующий источник">↻ ДРУГОЙ</button>'
         '<button class="btn" id="reload" title="Перезагрузить">⟳</button>'
-        '<button class="btn" id="fs">ЭКРАН</button>'
-        '<a class="btn" style="text-decoration:none" href="' + html.escape(external_url, quote=True) +
-        '" target="_blank" rel="noopener noreferrer">↗ YOUTUBE</a>' +
-        (('<a class="btn" style="text-decoration:none" href="' + html.escape(no_ads_url, quote=True) +
-          '" target="_blank" rel="noopener noreferrer">↗ NO-ADS LINK</a>') if no_ads_url else '') +
+        '<button class="btn" id="fs">ЭКРАН</button>' + external +
         '</div></div>'
         + ('<div class="audio-help">' + html.escape(note) + '</div>' if note else '') +
         '<div class="stage" id="stage"><iframe id="fr" title="Video" referrerpolicy="origin" '
         'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" '
         'allowfullscreen></iframe>'
-        '<div class="overlay" id="ov"><div class="spin"></div><div id="msg">ЗАГРУЗКА…</div>'
-        '<div class="hint" id="hint">Если звук переведён: ⚙ → Audio track / Дорожка аудио → Original / Оригинал. Автовыбор дорожки через embed API не поддерживается.</div></div><div class="scan"></div></div>'
+        '<div class="overlay" id="ov"><div class="spin"></div><div id="msg">ЗАГРУЗКА…</div></div><div class="scan"></div></div>'
     )
-    return _page(title, body, script=_EMBED_JS)
+    page = _page(title, body, script=_EMBED_JS)
+    if language == "eng":
+        page = page.replace('<html lang="ru">', '<html lang="en">')
+        for source, target in (
+            ("★ ВНУТРЕННИЙ ТЕЛЕКАНАЛ // ", "★ INTERNAL TV CHANNEL // "),
+            ("КАНАЛ:", "SOURCE:"),
+            ("↻ ДРУГОЙ", "↻ NEXT"),
+            ("Следующий источник", "Next source"),
+            ("Перезагрузить", "Reload"),
+            ("ЭКРАН", "FULL SCREEN"),
+            ("↗ YOUTUBE", "↗ YOUTUBE"),
+            ("ЗАГРУЗКА…", "LOADING…"),
+            ("ЗАГРУЗКА ИСТОЧНИКА ", "LOADING SOURCE "),
+        ):
+            page = page.replace(source, target)
+    return page
 
 
-def render_youtube_player(info):
-    """Play YouTube links through public Invidious frontends first (no YouTube ad player).
 
-    Public instances are community-operated and can become unavailable or challenge
-    requests. Keep the official player as a clearly-labelled fallback.
-    """
+def render_youtube_player(info, language="rus"):
+    """Render exactly two official YouTube choices: ad-possible embed and direct embed."""
     vid, plist, start = info["id"], info["list"], info["start"]
-    if vid:
-        youtube_path = vid
-        ext = "https://www.youtube.com/watch?v=" + vid
-    else:
-        youtube_path = "videoseries"
-        ext = "https://www.youtube.com/playlist?list=" + plist
-
+    youtube_path = vid or "videoseries"
     extra = ""
     if start:
-        extra = "&start=" + str(start)
+        extra += "&start=" + str(start)
     if plist:
         extra += "&list=" + urllib.parse.quote(plist)
-
-    sources = []
-    try:
-        # Prefer community frontends: they usually play the original upload without
-        # YouTube's auto-dub preference and do not insert YouTube's ad player.
-        from youtube_browser import get_instance_bases
-        for base in get_instance_bases()[:5]:
-            if not isinstance(base, str) or not base.startswith('https://'):
-                continue
-            if vid:
-                embed_url = base.rstrip('/') + '/embed/' + vid + '?autoplay=1&local=1&hl=en-US'
-            else:
-                embed_url = base.rstrip('/') + '/embed/videoseries?list=' + urllib.parse.quote(plist) + '&hl=en-US'
-            sources.append(("ALT PLAYER / " + urllib.parse.urlparse(base).hostname, embed_url))
-    except Exception:
-        pass
-    # The official embed is a fallback. cc_load_policy=0 prevents captions being
-    # switched on automatically; YouTube account-level audio dubbing cannot be
-    # controlled by an embed URL parameter.
-    sources += [
-        ("YOUTUBE (ADS POSSIBLE)", "https://www.youtube-nocookie.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0&cc_load_policy=0&hl=en&iv_load_policy=3" + extra),
-        ("YOUTUBE DIRECT", "https://www.youtube.com/embed/" + youtube_path + "?autoplay=1&playsinline=1&rel=0&cc_load_policy=0&hl=en&iv_load_policy=3" + extra),
+    player_ui = "en" if language == "eng" else "ru"
+    common = "?autoplay=1&playsinline=1&rel=0&cc_load_policy=0&hl=" + player_ui + "&iv_load_policy=3" + extra
+    sources = [
+        ("YT (ADS POSSIBLE)", "https://www.youtube-nocookie.com/embed/" + youtube_path + common),
+        ("YT DIRECT", "https://www.youtube.com/embed/" + youtube_path + common),
     ]
-    no_ads = ''
-    if sources:
-        first_host = (urllib.parse.urlparse(sources[0][1]).hostname or '').lower()
-        if first_host and 'youtube' not in first_host:
-            no_ads = sources[0][1].split('?')[0]
-    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, ext, no_ads, 'ORIGINAL AUDIO: If a translated voice is playing, open player settings → Audio track → Original (when available). FakeOS cannot force audio-track selection through the embed API.')
+    # No extra player links, third-party player choices, or auto-translation warning panel.
+    return _embed_page("YouTube", vid or ("PLAYLIST " + plist), sources, "", None, None, language)
 
 
-def render_vimeo_player(vimeo_id):
+
+def render_vimeo_player(vimeo_id, language="rus"):
     return _embed_page(
         "Vimeo", "VIMEO " + vimeo_id,
         [("VIMEO", "https://player.vimeo.com/video/" + vimeo_id + "?autoplay=1&dnt=1")],
         "https://vimeo.com/" + vimeo_id,
+        language=language,
     )
 
 

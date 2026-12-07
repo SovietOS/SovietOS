@@ -195,9 +195,14 @@ class FakeOS:
                 " NETWORK & VIEWER\n"
                 "  browse [query] - Open the browser; accepts URLs, site names or search words\n"
                 "  open <query>   - Same as browse\n"
+                "  switch [1|2]   - Switch between the two VIEWER tabs\n"
                 "  yt [channel]   - Search YouTube channels and browse their videos\n"
+                "  msg            - Open local messenger (last 40 messages; clears on browser close)\n"
+                "  msg clear      - Clear messenger history\n"
+                "  music          - Open music collections in VIEWER\n"
+                "  music kino | music molchat doma | music white night - Open a collection\n"
                 "  neal           - Open neal.fun in VIEWER\n"
-                "  bookmarks      - Show bookmarks\n"
+                "  bookmarks / bm / mb - Show bookmarks\n"
                 "  connect | disconnect\n"
                 " DISPLAY & LANGUAGE\n"
                 "  lang_set eng | lang_set rus - Set interface language (Russian is default)\n"
@@ -205,6 +210,7 @@ class FakeOS:
                 "  horny [on|off] - Pink neon mode\n"
                 " PIXEL CAT\n"
                 "  floppa [on|off|toggle] - Show or hide Big Floppa\n"
+                "  floppa chat | floppa ask <question> - Open Floppa AI / ask Gemini\n"
                 "  floppy / anime / girl - Legacy aliases for floppa\n"
                 "  salute | say <text> | setname <name>\n"
                 " OTHER\n"
@@ -214,6 +220,25 @@ class FakeOS:
             result["output"] = "[NETD] External network gateway CONNECTED."
         elif command == "disconnect":
             result["output"] = "[NETD] External network gateway DISCONNECTED."
+        elif command == "switch":
+            if result.get("action") == "switch_tab":
+                tab = result.get("tab", 0)
+                result["output"] = ("[VIEWER] Switching to tab {}.".format(tab) if tab else "[VIEWER] Switching to the other tab.")
+            elif "Использование" in result["output"]:
+                result["output"] = "Usage: switch [1|2]"
+        elif command in ("msg", "messenger"):
+            if result.get("action") == "open_messenger":
+                result["output"] = "[MESSENGER] Opened. Keeps up to 40 messages for this browser session."
+            elif result.get("action") == "close_messenger":
+                result["output"] = "[MESSENGER] Closed. Messages remain until this browser tab is closed."
+            elif result.get("action") == "clear_messenger":
+                result["output"] = "[MESSENGER] Message history cleared."
+        elif command in ("bookmarks", "bm", "mb"):
+            result["output"] = "BOOKMARKS:\n  yt           - YouTube channels\n  browse       - Browser home page\n  wikipedia    - Wikipedia search\n  neal         - https://neal.fun"
+        elif command in ("floppa", "floppy", "anime", "girl") and args and args[0].lower() in ("chat", "ai", "talk"):
+            result["output"] = "[FLOPPA AI] Chat opened. Send Floppa a message."
+        elif command in ("floppa", "floppy", "anime", "girl") and args and args[0].lower() == "ask":
+            result["output"] = "[FLOPPA AI] Sending your question to Floppa..."
         elif command == "lock":
             result["output"] = "Workstation locked."
         elif command == "history" and args and args[0].lower() in ("clear", "-c", "0"):
@@ -234,6 +259,25 @@ class FakeOS:
                 result["output"] = "[YOUTUBE] Searching channels: " + " ".join(args) + " → VIEWER."
             else:
                 result["output"] = "[YOUTUBE] Channel directory opened in VIEWER. Select a channel to see its videos."
+        elif command == "music":
+            if "Нет связи" in result["output"] or "OFFLINE" in result["output"]:
+                result["output"] = "[NETWORK ERROR] Offline. Run 'connect' first."
+            else:
+                requested_raw = " ".join(args).strip()
+                requested = requested_raw.lower()
+                group_names = {
+                    "kino": "Kino", "кино": "Kino",
+                    "molchat doma": "Molchat Doma", "molchat-doma": "Molchat Doma",
+                    "molchatdoma": "Molchat Doma", "молчат дома": "Molchat Doma",
+                    "white night": "White Night", "white-night": "White Night",
+                    "белая ночь": "White Night", "белая": "White Night"
+                }
+                if requested in group_names:
+                    result["output"] = "[MUSIC] Opening collection: " + group_names[requested] + " → VIEWER."
+                elif requested_raw:
+                    result["output"] = "[MUSIC] Opening music catalog and search: " + requested_raw + " → VIEWER."
+                else:
+                    result["output"] = "[MUSIC] Music collections opened in VIEWER: Kino, Molchat Doma, White Night."
         elif command == "neal":
             if "Нет связи" in result["output"]:
                 result["output"] = "[NETWORK ERROR] Offline. Run 'connect' first."
@@ -320,8 +364,13 @@ class FakeOS:
                 "  browse           - Браузер: адрес, название сайта или слова для поиска (без https://)\n"
                 "  browse <что угодно> - Например: browse wikipedia | browse example.com | browse борщ рецепт\n"
                 "  open <текст>     - То же, что browse\n"
+                "  switch [1|2]     - Переключить одну из двух вкладок VIEWER\n"
+                "  msg              - Открыть локальный мессенджер (40 сообщений; очистка при закрытии браузера)\n"
+                "  msg clear        - Очистить историю мессенджера\n"
                 "  yt               - Список каналов YouTube → выбери канал → список видео\n"
                 "  yt <название>    - Открыть канал или найти его по названию\n"
+                "  music            - Открыть музыкальные подборки в VIEWER\n"
+                "  music kino | music molchat doma | music white night - Открыть подборку\n"
                 "  neal             - Открыть neal.fun в VIEWER\n"
                 "  bookmarks        - Список закладок\n"
                 "  connect | disconnect\n"
@@ -423,6 +472,19 @@ class FakeOS:
             return {"output": "Терминал заблокирован.", "action": "lock"}
         elif cmd == "clear":
             return {"output": "", "action": "clear"}
+        elif cmd == "switch":
+            if not args:
+                return {"output": "Переключаю вкладку VIEWER.", "action": "switch_tab", "tab": 0}
+            if args[0] not in ("1", "2"):
+                return {"output": "Использование: switch [1|2]", "action": None}
+            return {"output": "Переключаю вкладку VIEWER: {}.".format(args[0]), "action": "switch_tab", "tab": int(args[0])}
+        elif cmd in ("msg", "messenger"):
+            sub = args[0].lower() if args else "open"
+            if sub in ("clear", "wipe", "reset"):
+                return {"output": "История мессенджера очищена.", "action": "clear_messenger"}
+            if sub in ("close", "hide"):
+                return {"output": "Мессенджер закрыт. История сохранится до закрытия вкладки браузера.", "action": "close_messenger"}
+            return {"output": "Локальный мессенджер открыт. Хранится до 40 сообщений в текущем сеансе браузера.", "action": "open_messenger"}
         elif cmd in ("open", "browse"):
             # Keep the entire remainder: search terms may contain spaces.
             remainder = re.sub(r"^\S+\s*", "", cmd_str, count=1).strip()
@@ -474,6 +536,13 @@ class FakeOS:
                 "er_name": self.er_name
             }
         elif cmd in ("floppa", "floppy", "anime", "girl"):
+            if args and args[0].lower() in ("chat", "ai", "talk"):
+                return {"output": "[FLOPPA AI] Чат открыт. Напишите Floppa сообщение." , "action": "open_floppa_chat"}
+            if args and args[0].lower() == "ask":
+                prompt = re.sub(r"^\S+\s+\S+\s*", "", cmd_str, count=1).strip()
+                if not prompt:
+                    return {"output": "Использование: floppa ask <вопрос> или floppa chat", "action": "open_floppa_chat"}
+                return {"output": "[FLOPPA AI] Отправляю вопрос Floppa...", "action": "floppa_ask", "prompt": prompt[:1200]}
             if args:
                 sub = args[0].lower()
                 if sub in ["off", "0", "false", "hide"]:
@@ -547,8 +616,8 @@ class FakeOS:
                 self.theme = arg
                 return {"output": f"[ЭКРАН] Люминофор: {arg}.", "action": "fx"}
             return {"output": "Темы: " + ", ".join(themes) + f"  (сейчас: {self.theme}). Пример: theme amber", "action": None}
-        elif cmd in ("bookmarks", "bm"):
-            return {"output": "ЗАКЛАДКИ:\n  yt           - Каналы YouTube\n  browse       - Браузер (главная страница)\n  neal         - https://neal.fun", "action": None}
+        elif cmd in ("bookmarks", "bm", "mb"):
+            return {"output": "ЗАКЛАДКИ:\n  yt           - Каналы YouTube\n  browse       - Браузер (главная страница)\n  wikipedia    - Поиск Wikipedia\n  neal         - https://neal.fun", "action": None}
         elif cmd == "yt":
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
@@ -566,6 +635,29 @@ class FakeOS:
                         "action": "open_url", "url": YT_DIRECTORY_URL + target}
             return {"output": f"[YOUTUBE] Поиск каналов «{query}» → VIEWER.",
                     "action": "open_url", "url": YT_DIRECTORY_URL + "&q=" + urllib.parse.quote(query)}
+        elif cmd == "music":
+            if not self.connected:
+                return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}
+            group_aliases = {
+                "kino": "kino", "кино": "kino",
+                "molchat doma": "molchat-doma", "molchat-doma": "molchat-doma",
+                "molchatdoma": "molchat-doma", "молчат дома": "molchat-doma",
+                "white night": "white-night", "white-night": "white-night",
+                "белая ночь": "white-night", "белая": "white-night"
+            }
+            requested = " ".join(args).strip().lower()
+            group_id = group_aliases.get(requested, "")
+            music_url = YT_DIRECTORY_URL + "&tab=playlists"
+            if group_id:
+                music_url += "&group=" + urllib.parse.quote(group_id)
+                label = {"kino": "КИНО", "molchat-doma": "MOLCHAT DOMA", "white-night": "WHITE NIGHT / БЕЛАЯ НОЧЬ"}[group_id]
+                output = "[MUSIC] Открываю подборку: " + label + " → VIEWER."
+            elif requested:
+                output = "[MUSIC] Открываю музыкальный каталог и поиск: " + " ".join(args) + " → VIEWER."
+                music_url += "&q=" + urllib.parse.quote(" ".join(args))
+            else:
+                output = "[MUSIC] Музыкальные подборки открыты в VIEWER: Kino, Molchat Doma, White Night."
+            return {"output": output, "action": "open_url", "url": music_url}
         elif cmd == "neal":
             if not self.connected:
                 return {"output": "[ОШИБКА СЕТИ] Нет связи. Выполните команду 'connect'.", "action": None}

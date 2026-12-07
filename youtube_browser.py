@@ -659,7 +659,7 @@ def _yt_dlp_extract(url, playlist_end=30):
         'cachedir': False,
         # Channel pages normally expose relative upload times. Ask yt-dlp to
         # convert those to timestamps so the video list can show dates.
-        'extractor_args': {'youtube': {'approximate_date': ['true']}},
+        'extractor_args': {'youtube': {'approximate_date': ['true'], 'skip': ['translated_subs']}},
     }
     try:
         with YoutubeDL(options) as ydl:
@@ -1150,11 +1150,14 @@ def channel_videos(channel_id):
         raise RuntimeError('Could not load this channel right now. Try again later. ({})'.format(page_error))
     return _put_cache(cache_key, {'channel': name, 'videos': videos}, 90)
 
-def page(sid, initial_channel=None, initial_query=None, language="rus"):
+def page(sid, initial_channel=None, initial_query=None, language="rus", initial_tab="channels", initial_group=""):
     sid_json = json.dumps(sid)
     safe_channel = initial_channel if re.fullmatch(r'UC[A-Za-z0-9_-]{20,30}', initial_channel or '') else ""
     initial_channel_json = json.dumps(safe_channel)
     initial_query_json = json.dumps((initial_query or '').strip()[:100]).replace('<', '\\u003c')
+    initial_tab_json = json.dumps('playlists' if initial_tab == 'playlists' else 'channels')
+    safe_groups = {'kino', 'molchat-doma', 'white-night'}
+    initial_group_json = json.dumps(initial_group if initial_group in safe_groups else '')
     featured_json = json.dumps(FEATURED_CHANNELS, ensure_ascii=False).replace('<', '\\u003c')
     document = r'''<!doctype html>
 <html lang="ru">
@@ -1215,15 +1218,15 @@ body{background:var(--bg);color:var(--green)}.shell{background:var(--panel);bord
 </head>
 <body>
 <div class="shell">
-<header class="top"><div class="brand"><span class="star">★</span> СОВЕТ-OS <span style="color:var(--dim)">// YOUTUBE DIRECTORY</span></div><div class="status">NETD / CHANNEL INDEX / NO-ADS PLAYER</div></header>
+<header class="top"><div class="brand"><span class="star">★</span> СОВЕТ-OS <span style="color:var(--dim)">// YOUTUBE DIRECTORY</span></div><div class="status">NETD / CHANNEL INDEX / YOUTUBE EMBED</div></header>
 <section class="toolbar"><div class="eyebrow">ВНЕШНИЙ ИНФОРМАЦИОННЫЙ ШЛЮЗ · YT-01</div><div class="tabs"><button class="btn active" id="tab-channels" type="button">КАНАЛЫ</button><button class="btn" id="tab-playlists" type="button">ПЛЕЙЛИСТЫ / МУЗЫКА</button></div><h1 id="page-title">Каналы YouTube</h1><div class="subtitle" id="page-subtitle">Выберите канал — откроется список его видео. Нет нужного канала? Найдите его по названию.</div>
 <form class="search" id="search-form"><input id="query" type="search" placeholder="Название канала или автора…" autocomplete="off" aria-label="Поиск YouTube каналов"><button class="btn" type="submit">⌕ ПОИСК КАНАЛОВ</button></form>
 <div class="playlist-tools hidden" id="playlist-tools"><div class="music-deck-head"><span>КАТАЛОГ МУЗЫКИ / MUSIC COLLECTIONS</span></div><div class="group-grid" id="playlist-groups"></div><div class="music-actions"><form class="create-list" id="create-list-form"><input id="new-list-name" maxlength="32" placeholder="Название своей группы…" autocomplete="off"><button class="btn" type="submit">＋ СОЗДАТЬ ГРУППУ</button></form><div class="music-search"><input id="music-query" type="search" placeholder="Искать песню или исполнителя…" autocomplete="off"><button class="btn" id="music-search-btn" type="button">⌕ ИСКАТЬ ТРЕКИ</button></div></div></div></section>
 <main class="content"><div class="content-head"><div id="status" class="message">Загрузка списка каналов…</div><div id="count" class="count"></div></div><div id="results" class="list"></div></main>
-<footer class="footer"><span>СОВЕТ-OS // БЭСМ-1986 WORKSTATION</span><span>CHANNEL DATA VIA PUBLIC FRONTENDS · VIDEO LINKS VIA INVIDIOUS</span></footer>
+<footer class="footer"><span>СОВЕТ-OS // БЭСМ-1986 WORKSTATION</span><span>CHANNEL DATA VIA PUBLIC SOURCES · PLAYBACK VIA YOUTUBE</span></footer>
 </div>
 <script>
-const SID=__SID__;const INITIAL_CHANNEL=__INITIAL_CHANNEL__;const INITIAL_QUERY=__INITIAL_QUERY__;const FEATURED=__FEATURED__;const API='/__sos/api/';const $=id=>document.getElementById(id);let lastQuery='',activeTab='channels',activePlaylist='',targetPlaylist='';
+const SID=__SID__;const INITIAL_CHANNEL=__INITIAL_CHANNEL__;const INITIAL_QUERY=__INITIAL_QUERY__;const INITIAL_TAB=__INITIAL_TAB__;const INITIAL_GROUP=__INITIAL_GROUP__;const FEATURED=__FEATURED__;const API='/__sos/api/';const $=id=>document.getElementById(id);let lastQuery='',activeTab='channels',activePlaylist='',targetPlaylist='';
 const CURATED=[
  {id:'kino',name:'КИНО',query:'Кино группа лучшие песни official',note:'Советский рок · Виктор Цой'},
  {id:'molchat-doma',name:'MOLCHAT DOMA',query:'Molchat Doma best songs official',note:'Post-punk · coldwave'},
@@ -1259,28 +1262,30 @@ function activate(el){if(el.classList.contains('channel')){if(el.dataset.q&&!el.
 window.addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.type!=='sos-viewer-theme')return;applyTheme(e.data.theme,e.data.horny_mode)});
 try{parent.postMessage({type:'sos-viewer-ready'},location.origin)}catch(e){}
 function applyTheme(theme,horny){document.body.dataset.theme=['green','amber','ice'].includes(theme)?theme:'green';document.body.classList.toggle('horny-mode',!!horny)}
-if(INITIAL_CHANNEL){setTab('channels');openChannel(INITIAL_CHANNEL,{remember:false})}else if(INITIAL_QUERY){setTab('channels');$('query').value=INITIAL_QUERY;$('search-form').requestSubmit()}else{setTab('channels');showFeatured(false)}
+if(INITIAL_TAB==='playlists'){setTab('playlists');if(INITIAL_GROUP){openGroup(INITIAL_GROUP)}else if(INITIAL_QUERY){$('music-query').value=INITIAL_QUERY;searchMusic()}else{showPlaylistHome()}}else if(INITIAL_CHANNEL){setTab('channels');openChannel(INITIAL_CHANNEL,{remember:false})}else if(INITIAL_QUERY){setTab('channels');$('query').value=INITIAL_QUERY;$('search-form').requestSubmit()}else{setTab('channels');showFeatured(false)}
 </script>
 </body>
 </html>'''
     page_html = (document.replace('__SID__', sid_json).replace('__INITIAL_CHANNEL__', initial_channel_json)
-                 .replace('__INITIAL_QUERY__', initial_query_json).replace('__FEATURED__', featured_json))
+                 .replace('__INITIAL_QUERY__', initial_query_json).replace('__INITIAL_TAB__', initial_tab_json)
+                 .replace('__INITIAL_GROUP__', initial_group_json).replace('__FEATURED__', featured_json))
     if language == "eng":
         page_html = page_html.replace('<html lang="ru">', '<html lang="en">')
         translations = (
+            ("ВНЕШНИЙ ИНФОРМАЦИОННЫЙ ШЛЮЗ", "EXTERNAL INFORMATION GATEWAY"),
             ("КАНАЛЫ", "CHANNELS"),
             ("ПЛЕЙЛИСТЫ / МУЗЫКА", "PLAYLISTS / MUSIC"),
             ("Каналы YouTube", "YouTube channels"),
+            ("Музыкальные группы и плейлисты", "Music groups and playlists"),
             ("Выберите канал — откроется список его видео. Нет нужного канала? Найдите его по названию.",
              "Choose a channel to see its videos. Can't find it? Search by name."),
             ("Выберите канал и просматривайте его загрузки.", "Choose a channel and browse its uploads."),
-            ("Выберите канал и просматривайте его загрузки.", "Choose a channel and browse its uploads."),
+            ("Готовые музыкальные группы и ваши собственные сборники.", "Curated music groups and your own collections."),
+            ("Название канала или автора…", "Channel or creator name…"),
+            ("Поиск YouTube каналов", "Search YouTube channels"),
+            ("⌕ ПОИСК КАНАЛОВ", "⌕ SEARCH CHANNELS"),
             ("Найти канал", "Find a channel"),
             ("Искать канал…", "Search for a channel…"),
-            ("ИСКАТЬ", "SEARCH"),
-            ("ПЛЕЙЛИСТЫ / МУЗЫКА", "PLAYLISTS / MUSIC"),
-            ("Музыкальные группы и плейлисты", "Music groups and playlists"),
-            ("Готовые музыкальные группы и ваши собственные сборники.", "Curated music groups and your own collections."),
             ("Название своей группы…", "Name your playlist…"),
             ("＋ СОЗДАТЬ ГРУППУ", "＋ CREATE PLAYLIST"),
             ("ОТКРЫТЬ ПОДБОРКУ", "OPEN COLLECTION"),
@@ -1288,7 +1293,25 @@ if(INITIAL_CHANNEL){setTab('channels');openChannel(INITIAL_CHANNEL,{remember:fal
             ("КАТАЛОГ МУЗЫКИ / MUSIC COLLECTIONS", "MUSIC COLLECTIONS / ARCHIVE"),
             ("Искать песню или исполнителя…", "Search for a song or artist…"),
             ("⌕ ИСКАТЬ ТРЕКИ", "⌕ SEARCH TRACKS"),
+            ("Загрузка списка каналов…", "Loading channel list…"),
+            ("Выберите подборку. Внутри можно сохранять понравившиеся треки в свои группы.",
+             "Choose a collection. Save tracks you like to your own playlists."),
             ("Выберите подборку.", "Choose a collection."),
+            ("Внутри можно сохранять понравившиеся треки в свои группы.", "Save tracks you like to your own playlists."),
+            ("Выберите одну из подборок выше: <b>КИНО</b>, <b>MOLCHAT DOMA</b> или <b>WHITE NIGHT / БЕЛАЯ НОЧЬ</b>. Можно также создать собственную группу, а затем добавлять в неё треки из поиска.",
+             "Choose a collection above: <b>KINO</b>, <b>MOLCHAT DOMA</b> or <b>WHITE NIGHT</b>. You can also create your own playlist and add tracks from search."),
+            ("Советский рок · Виктор Цой", "Soviet rock · Viktor Tsoi"),
+            ("Русская песня · поиск оригинальной записи и похожих треков", "Russian song · find the original recording and related tracks"),
+            ("сохранённых треков", "saved tracks"),
+            ("ОТКРЫТЬ ПОДБОРКУ", "OPEN COLLECTION"),
+            ("ОТКРЫТЬ ГРУППУ", "OPEN PLAYLIST"),
+            ("Создайте свою группу треков.", "Create your own playlist."),
+            ("Группа «", "Playlist “"),
+            ("» создана.", "” created."),
+            ("Ищем треки для ", "Searching tracks for "),
+            (" треков найдено. Нажмите на трек для воспроизведения или ＋ СОХРАНИТЬ.", " tracks found. Select a track to play it or ＋ SAVE."),
+            ("Ваша сохранённая группа. Вы можете удалить трек кнопкой УБРАТЬ.", "Your saved playlist. Use REMOVE to delete a track."),
+            ("Пока пусто. Откройте подборку или найдите песню, затем нажмите ＋ СОХРАНИТЬ.", "Nothing here yet. Open a collection or search for a song, then select ＋ SAVE."),
             ("НАЗВАНИЕ / ИСПОЛНИТЕЛЬ", "TITLE / ARTIST"),
             ("ПРОСМОТРЫ", "VIEWS"),
             ("ДАТА", "DATE"),
@@ -1296,16 +1319,52 @@ if(INITIAL_CHANNEL){setTab('channels');openChannel(INITIAL_CHANNEL,{remember:fal
             ("＋ СОХРАНИТЬ", "＋ SAVE"),
             ("УБРАТЬ", "REMOVE"),
             ("ПОВТОРИТЬ", "RETRY"),
+            ("ПОИСК ТРЕКОВ: ", "TRACK SEARCH: "),
+            ("Ищем видео и музыку…", "Searching videos and music…"),
+            (" результатов. Сохраните понравившиеся треки в свою группу.", " results. Save tracks you like to your playlist."),
+            ("Этот трек уже есть в «", "This track is already in “"),
+            ("Добавлено в «", "Added to “"),
+            ("Не удалось сохранить плейлисты: хранилище браузера недоступно.", "Could not save playlists: browser storage is unavailable."),
+            ("Ничего не найдено. Попробуйте другое название.", "No results found. Try a different search."),
+            ("Избранное", "Favorites"),
+            ("Каналы не найдены.", "No channels found."),
+            ("Поиск каналов YouTube", "Search YouTube channels"),
             ("ПОИСК КАНАЛОВ…", "SEARCHING CHANNELS…"),
-            ("Найдены каналы. Выберите канал для просмотра видео.", "Channels found. Select one to view its videos."),
+            ("Найдены каналы. Выберите канал для просмотра видео.", "Channels found. Select a channel to view its videos."),
             ("Каналы не найдены. Попробуйте другое название.", "No channels found. Try another name."),
-            ("Для этого канала видео не найдены.", "No videos were found for this channel."),
+            ("Попробуйте другое название.", "Try another search."),
+            ("Проверьте запрос и попробуйте ещё раз.", "Check the query and try again."),
+            ("Не удалось получить результаты.", "Could not load results."),
             ("Выберите канал, чтобы увидеть список его видео.", "Select a channel to see its videos."),
-            ("Музыкальные группы и плейлисты", "Music groups and playlists"),
-            ("WHITE NIGHT — БЕЛАЯ НОЧЬ", "WHITE NIGHT — WHITE NIGHT"),
-            ("Белая ночь русская песня", "White Night Russian song"),
-            ("Русская песня · поиск оригинальной записи и похожих треков", "Russian song · find the original recording and similar tracks"),
-            ("WHITE NIGHT / БЕЛАЯ НОЧЬ", "WHITE NIGHT"),
+            ("ЗАГРУЗКА СПИСКА ВИДЕО…", "LOADING VIDEO LIST…"),
+            ("← К СПИСКУ КАНАЛОВ", "← BACK TO CHANNELS"),
+            ("Для этого канала видео не найдены.", "No videos were found for this channel."),
+            ("Не удалось загрузить видео канала.", "Could not load channel videos."),
+            ("Каналы не найдены. Попробуйте другое название.", "No channels found. Try another name."),
+            ("Попробуйте другое название.", "Try another search."),
+            ("Ищем", "Searching"),
+            ("Откройте подборку", "Open a collection"),
+            ("Белая ночь русская песня", "Белая ночь русская песня"),
+            ("WHITE NIGHT — БЕЛАЯ НОЧЬ", "WHITE NIGHT"),
+            ("СОВЕТ-OS // БЭСМ-1986 WORKSTATION", "SOVIET-OS // BESM-1986 WORKSTATION"),
+            ("ВИДЕО С YOUTUBE", "YOUTUBE VIDEO"),
+            ("ПОИСК КАНАЛОВ YOUTUBE", "YOUTUBE CHANNEL SEARCH"),
+            ("Выберите канал, чтобы увидеть список его видео.", "Select a channel to see its videos."),
+            ("Для этого канала видео не найдены.", "No videos were found for this channel."),
+            ("Не удалось загрузить видео канала.", "Could not load channel videos."),
+            ("Не удалось получить результаты.", "Could not load results."),
+            ("Проверьте запрос и попробуйте ещё раз.", "Check the query and try again."),
+            ("Не удалось сохранить плейлисты: хранилище браузера недоступно.", "Could not save playlists: browser storage is unavailable."),
+            ("Создайте свою группу треков.", "Create your own playlist."),
+            ("Пока пусто. Откройте подборку или найдите песню, затем нажмите ＋ СОХРАНИТЬ.", "Nothing here yet. Open a collection or search for a song, then select ＋ SAVE."),
+            ("Ваша сохранённая группа. Вы можете удалить трек кнопкой УБРАТЬ.", "Your saved playlist. Use REMOVE to delete a track."),
+            ("Этот трек уже есть в «", "This track is already in “"),
+            ("Добавлено в «", "Added to “"),
+            ("» создана.", "” created."),
+            ("ПОИСК КАНАЛОВ…", "SEARCHING CHANNELS…"),
+            ("ЗАГРУЗКА КАНАЛА ", "LOADING CHANNEL "),
+            ("ЗАГРУЗКА…", "LOADING…"),
+            ("КАНАЛЫ НЕ НАЙДЕНЫ", "NO CHANNELS FOUND"),
         )
         for source, target in translations:
             page_html = page_html.replace(source, target)

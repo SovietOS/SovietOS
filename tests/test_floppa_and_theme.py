@@ -39,16 +39,53 @@ class ViewerThemeAndYoutubePlayerTests(unittest.TestCase):
         self.assertIn('sos-viewer-ready', html)
         app_js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
         self.assertIn('if (data.type === "sos-viewer-ready")', app_js)
-        self.assertIn('postMessage({', app_js)
+        self.assertIn('contentWindow.postMessage(payload', app_js)
 
-    def test_youtube_player_disables_default_captions_and_prefers_invidious(self):
-        with patch.object(youtube_browser, 'get_instance_bases', return_value=['https://invidious.example']):
-            html = players.render_youtube_player({'id': 'abcdefghijk', 'list': '', 'start': 0})
-        self.assertIn('https://invidious.example/embed/abcdefghijk?autoplay=1&amp;local=1&amp;hl=en-US', html)
+    def test_youtube_player_has_only_two_requested_sources_and_no_translation_warning(self):
+        html = players.render_youtube_player({'id': 'abcdefghijk', 'list': '', 'start': 0})
+        self.assertIn('YT (ADS POSSIBLE)', html)
+        self.assertIn('YT DIRECT', html)
+        self.assertIn('https://www.youtube-nocookie.com/embed/abcdefghijk', html)
+        self.assertIn('https://www.youtube.com/embed/abcdefghijk', html)
+        self.assertEqual(html.count('class="btn ch"'), 2)
         self.assertIn('cc_load_policy=0', html)
-        self.assertIn('Audio track', html)
-        self.assertIn('ORIGINAL AUDIO:', html)
-        self.assertIn('NO-ADS LINK', html)
+        self.assertNotIn('Audio track', html)
+        self.assertNotIn('ОРИГИНАЛЬНЫЙ ЗВУК', html)
+        self.assertNotIn('NO-ADS LINK', html)
+        self.assertNotIn('invidious', html.lower())
+
+    def test_youtube_player_respects_english_language_without_translation_warning(self):
+        html = players.render_youtube_player({'id': 'abcdefghijk', 'list': '', 'start': 0}, language='eng')
+        self.assertIn('INTERNAL TV CHANNEL', html)
+        self.assertIn('SOURCE:', html)
+        self.assertIn('hl=en', html)
+        self.assertIn('YT (ADS POSSIBLE)', html)
+        self.assertIn('YT DIRECT', html)
+        self.assertNotIn('ORIGINAL AUDIO:', html)
+        self.assertNotIn('translation', html.lower())
+
+    def test_youtube_extractor_skips_auto_translated_subtitles(self):
+        import youtube_browser
+        import sys
+        import types
+        from unittest.mock import patch
+
+        captured = {}
+        class FakeYoutubeDL:
+            def __init__(self, options):
+                captured.update(options)
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def extract_info(self, url, download=False):
+                return {"entries": []}
+
+        fake_module = types.SimpleNamespace(YoutubeDL=FakeYoutubeDL)
+        with patch.dict(sys.modules, {"yt_dlp": fake_module}):
+            youtube_browser._yt_dlp_extract("ytsearch1:test", playlist_end=1)
+        self.assertIn("translated_subs", captured["extractor_args"]["youtube"]["skip"])
+        self.assertNotIn("lang", captured["extractor_args"]["youtube"])
 
     def test_viewer_chrome_has_theme_tokens(self):
         css = (ROOT / 'static' / 'styles.css').read_text(encoding='utf-8')
@@ -58,3 +95,12 @@ class ViewerThemeAndYoutubePlayerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+class YouTubePlayerChoiceTests(unittest.TestCase):
+    def test_only_two_requested_youtube_choices_are_rendered(self):
+        page = players.render_youtube_player({"id": "abcdefghijk", "list": "", "start": 0}, "eng")
+        self.assertIn("YT (ADS POSSIBLE)", page)
+        self.assertIn("YT DIRECT", page)
+        self.assertNotIn("NO-ADS PLAYER", page)
+        self.assertNotIn("Invidious", page)
+        self.assertNotIn("translation", page.lower())
