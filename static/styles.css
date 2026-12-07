@@ -376,10 +376,10 @@ html, body {
   min-height: 0;
 }
 
-#web-viewer-1,#web-viewer-2,.viewer-frame {
+.viewer-frame {
   position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:var(--viewer-stage-bg)
 }
-.viewer-frame.active{display:block}
+#web-viewer-1.viewer-frame.active,#web-viewer-2.viewer-frame.active{display:block}
 
 .viewer-placeholder {
   position: absolute;

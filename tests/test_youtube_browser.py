@@ -124,6 +124,8 @@ class YouTubeMetadataTests(unittest.TestCase):
 
     def test_page_contains_youtube_api_routes(self):
         html = yb.page('test-session-1234')
+        self.assertIn('@media(max-width:560px)', html)
+        self.assertIn('grid-row:4', html)
         self.assertIn("const API='/__sos/api/'", html)
         self.assertIn("API+'youtube-search?", html)
         self.assertIn("API+'youtube-channel?", html)

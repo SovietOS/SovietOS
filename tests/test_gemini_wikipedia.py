@@ -55,6 +55,14 @@ class WikipediaReaderTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", html)
         self.assertIn("sos-viewer-theme", html)
 
+    def test_reader_overrides_fixed_viewer_height_and_allows_article_scrolling(self):
+        payload = {"query": {"pages": [{"title": "Long article", "extract": "Paragraph one\\n\\nParagraph two"}]}}
+        with patch.object(web_app, "_wikipedia_api", return_value=payload):
+            html = web_app.fetch_wikipedia_reader("https://en.wikipedia.org/wiki/Long_article")
+        self.assertIn("height:auto!important", html)
+        self.assertIn("overflow:auto!important", html)
+        self.assertIn("Paragraph two", html)
+
 
 class ViewerProxyTabTests(unittest.TestCase):
     def test_injected_shim_marks_each_iframe_tab_and_strips_marker_from_remote_url(self):
