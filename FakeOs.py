@@ -117,6 +117,10 @@ class FakeOS:
         self.outfit_state = "standard" # standard or blush (flustered)
         self.er_name = "Floppa"
         self.girl_visible = True    # Pixel-art Floppa caracal is visible by default (use: floppa off)
+        now = time.time()
+        # Floppa's pet state: stats are derived from these timestamps, so nothing needs a background timer.
+        self.pet = {"fed_at": now - 220, "happy_at": now - 120, "energy": 100.0, "energy_at": now,
+                    "sleeping": False, "recent_pets": []}
         self.crt = True              # scanlines + vignette over the whole screen
         self.viewer_fx = True        # same effect, but over the VIEWER only
         self.theme = "green"
@@ -160,6 +164,7 @@ class FakeOS:
             "connected": self.connected,
             "locked": self.locked,
             "language": self.language,
+            "pet_sleeping": self.pet["sleeping"],
             "crt": self.crt,
             "viewer_fx": self.viewer_fx,
             "theme": self.theme,
@@ -168,6 +173,159 @@ class FakeOS:
             "host": self.host,
             "user": self.user
         }
+
+
+    # ------------------------------------------------------------------ Floppa interactions
+    FLOPPA_ACTS = {
+        "pet": "pet", "stroke": "pet", "pat": "pet", "погладить": "pet", "гладить": "pet",
+        "feed": "feed", "покормить": "feed", "кормить": "feed",
+        "play": "play", "играть": "play", "поиграть": "play",
+        "dance": "dance", "танец": "dance", "танцевать": "dance",
+        "sleep": "sleep", "nap": "sleep", "спать": "sleep",
+        "wake": "wake", "проснись": "wake", "разбудить": "wake",
+        "mood": "mood", "status": "mood", "настроение": "mood",
+    }
+    FLOPPA_FOODS = {   # name -> (emoji, fullness gained, english, russian)
+        "fish": ("🐟", 35, "fish", "рыбу"), "рыба": ("🐟", 35, "fish", "рыбу"), "рыбу": ("🐟", 35, "fish", "рыбу"),
+        "milk": ("🥛", 20, "milk", "молоко"), "молоко": ("🥛", 20, "milk", "молоко"),
+        "tea": ("☕", 10, "tea", "чай"), "чай": ("☕", 10, "tea", "чай"),
+        "sausage": ("🌭", 40, "sausage", "колбасу"), "колбаса": ("🌭", 40, "sausage", "колбасу"), "колбасу": ("🌭", 40, "sausage", "колбасу"),
+        "meat": ("🍖", 40, "meat", "мясо"), "мясо": ("🍖", 40, "meat", "мясо"),
+    }
+
+    def _l(self, ru, en):
+        return en if self.language == "eng" else ru
+
+    @staticmethod
+    def _bar(value):
+        filled = max(0, min(10, int(round(value / 10.0))))
+        return "[" + "#" * filled + "." * (10 - filled) + "]"
+
+    def _pet_stats(self, now=None):
+        """Derive (fullness, happiness, energy) 0-100 from timestamps."""
+        now = now or time.time()
+        p = self.pet
+        fullness = max(0.0, 100.0 - (now - p["fed_at"]) / 5.0)         # hungry after ~8 minutes
+        happiness = max(0.0, 100.0 - (now - p["happy_at"]) / 6.0)       # lonely after ~10 minutes
+        elapsed = now - p["energy_at"]
+        energy = min(100.0, p["energy"] + elapsed / 3.0) if p["sleeping"] else max(0.0, p["energy"] - elapsed / 10.0)
+        return fullness, happiness, energy
+
+    def _pet_settle(self, now, *, fullness=None, happiness=None, energy=None):
+        """Store the current derived stats back as new baselines (after an interaction changed them)."""
+        f, h, e = self._pet_stats(now)
+        p = self.pet
+        f = min(100.0, max(0.0, f if fullness is None else fullness))
+        h = min(100.0, max(0.0, h if happiness is None else happiness))
+        e = min(100.0, max(0.0, e if energy is None else energy))
+        p["fed_at"] = now - (100.0 - f) * 5.0
+        p["happy_at"] = now - (100.0 - h) * 6.0
+        p["energy"], p["energy_at"] = e, now
+
+    def _floppa_act(self, sub, rest):
+        act = self.FLOPPA_ACTS[sub]
+        name, tag = self.er_name, "[" + self.er_name.upper() + "] "
+        now = time.time()
+        p = self.pet
+
+        def reply(text, say=None, **extra):
+            out = {"output": tag + text, "action": "floppa_act", "act": act, "say": say or text,
+                   "er_name": name, "pet_sleeping": p["sleeping"]}
+            out.update(extra)
+            return out
+
+        if not self.girl_visible:
+            return {"output": self._l("Floppa скрыт. Включите его: floppa on", "Floppa is hidden. Bring Floppa back: floppa on"),
+                    "action": None}
+        fullness, happiness, energy = self._pet_stats(now)
+
+        if act == "mood":
+            if p["sleeping"]:
+                mood = self._l("спит 💤", "sleeping 💤")
+            elif fullness < 25:
+                mood = self._l("голоден 🍖", "hungry 🍖")
+            elif energy < 20:
+                mood = self._l("устал", "tired")
+            elif happiness < 25:
+                mood = self._l("скучает", "bored")
+            elif happiness > 75:
+                mood = self._l("счастлив ♡", "happy ♡")
+            else:
+                mood = self._l("спокоен", "calm")
+            text = self._l(
+                f"Настроение: {mood}\n  Сытость:   {self._bar(fullness)} {int(fullness)}%\n"
+                f"  Радость:   {self._bar(happiness)} {int(happiness)}%\n  Энергия:   {self._bar(energy)} {int(energy)}%",
+                f"Mood: {mood}\n  Fullness:  {self._bar(fullness)} {int(fullness)}%\n"
+                f"  Happiness: {self._bar(happiness)} {int(happiness)}%\n  Energy:    {self._bar(energy)} {int(energy)}%")
+            say = self._l("Хочу есть! 🍖", "I am hungry! 🍖") if fullness < 25 else (
+                self._l("Мяу~ всё хорошо!", "Meow~ all good!") if happiness >= 25 else self._l("Поиграй со мной...", "Play with me..."))
+            return reply(text, say if not p["sleeping"] else "Zzz...")
+
+        if act == "wake":
+            if not p["sleeping"]:
+                return reply(self._l("Floppa и так не спит.", "Floppa is already awake."), say=self._l("Я не сплю!", "I am awake!"))
+            self._pet_settle(now)
+            p["sleeping"] = False
+            return reply(self._l("Floppa просыпается и потягивается.", "Floppa wakes up and stretches."),
+                         say=self._l("Мррр... доброе утро! ★", "Mrrr... good morning! ★"), pet_sleeping=False)
+
+        if act == "sleep":
+            if p["sleeping"]:
+                return reply(self._l("Floppa уже спит. Тссс.", "Floppa is already asleep. Shh."), say="Zzz...")
+            self._pet_settle(now)
+            p["sleeping"] = True
+            p["energy_at"] = now
+            return reply(self._l("Floppa сворачивается клубком и засыпает. 💤", "Floppa curls up and falls asleep. 💤"),
+                         say="Zzz...", pet_sleeping=True)
+
+        if act == "pet":
+            p["recent_pets"] = [t for t in p["recent_pets"] if now - t < 20] + [now]
+            self._pet_settle(now, happiness=happiness + 12)
+            if p["sleeping"]:
+                return reply(self._l("Floppa мурлычет во сне. 💤", "Floppa purrs in his sleep. 💤"), say="Prrr... zzz")
+            if len(p["recent_pets"]) >= 5:
+                p["recent_pets"] = []
+                return reply(self._l("Столько ласки! Floppa в полном восторге и пускается в пляс!", "So much love! Floppa is overjoyed and starts dancing!"),
+                             say=self._l("Мррр! Ещё! ♡", "Mrrr! More! ♡"), act="dance")
+            line = random.choice([
+                ("Floppa громко мурлычет. ♡", "Floppa purrs loudly. ♡", "Мррр~ ♡", "Mrrr~ ♡"),
+                ("Floppa жмурится от удовольствия.", "Floppa squints happily.", "Ещё чуть-чуть! (◕ω◕)", "A little more! (◕ω◕)"),
+                ("Floppa трётся о вашу руку.", "Floppa rubs against your hand.", "Ты хороший товарищ! ☆", "You are a good comrade! ☆"),
+            ])
+            return reply(self._l(line[0], line[1]), say=self._l(line[2], line[3]))
+
+        if p["sleeping"]:    # feed / play / dance need him awake
+            return reply(self._l("Floppa спит. Разбудите его: floppa wake", "Floppa is asleep. Wake him with: floppa wake"), say="Zzz...", act="mood")
+
+        if act == "feed":
+            key = (rest[0].lower() if rest else "fish")
+            food = self.FLOPPA_FOODS.get(key)
+            if not food:
+                return reply(self._l("Floppa не знает такую еду. Попробуйте: fish, milk, tea, sausage, meat.",
+                                     "Floppa does not know that food. Try: fish, milk, tea, sausage, meat."),
+                             say=self._l("Что это? (・・?)", "What is that? (・・?)"), act="mood")
+            emoji, gain, en, ru = food
+            if fullness > 90:
+                return reply(self._l("Floppa сыт и отворачивается от еды.", "Floppa is full and turns away from the food."),
+                             say=self._l("Не хочу... пока. ♫", "Not now... maybe later. ♫"), act="mood")
+            self._pet_settle(now, fullness=fullness + gain, happiness=happiness + 4)
+            return reply(self._l(f"Floppa с аппетитом ест {ru}. {emoji}", f"Floppa happily eats the {en}. {emoji}"),
+                         say=self._l("Ням-ням! Вкусно! ♡", "Nom nom! Delicious! ♡"), emoji=emoji)
+
+        if act == "play":
+            if energy < 15:
+                return reply(self._l("Floppa слишком устал для игр. Пусть поспит: floppa sleep", "Floppa is too tired to play. Let him rest: floppa sleep"),
+                             say=self._l("Я устал... (－ω－)", "I am tired... (－ω－)"), act="mood")
+            self._pet_settle(now, happiness=happiness + 18, energy=energy - 12)
+            return reply(self._l("Floppa гоняется за клубком по всему экрану! 🧶", "Floppa chases a ball of yarn around the screen! 🧶"),
+                         say=self._l("Лови! Лови! 🧶", "Catch it! Catch it! 🧶"))
+
+        if act == "dance":
+            if energy < 10:
+                return reply(self._l("У Floppa нет сил на танцы.", "Floppa has no energy left to dance."), say="(－ω－)", act="mood")
+            self._pet_settle(now, happiness=happiness + 8, energy=energy - 6)
+            return reply(self._l("Floppa танцует! ♫", "Floppa dances! ♫"), say=self._l("Танцуем, товарищ! ♫", "Let us dance, comrade! ♫"))
+        return reply("?")
 
     def execute(self, raw_cmd):
         """Run a command and localize its visible response in the selected language."""
@@ -178,6 +336,8 @@ class FakeOS:
 
     def _translate_result(self, result, raw_cmd):
         if not isinstance(result, dict) or not isinstance(result.get("output"), str):
+            return result
+        if result.get("action") == "floppa_act":      # already produced in the selected language
             return result
         command = (raw_cmd or "").strip().split(" ", 1)[0].lower()
         args = (raw_cmd or "").strip().split()[1:]
@@ -211,6 +371,8 @@ class FakeOS:
                 " PIXEL CAT\n"
                 "  floppa [on|off|toggle] - Show or hide Big Floppa\n"
                 "  floppa chat | floppa ask <question> - Open Floppa AI / ask Gemini\n"
+                "  floppa pet | feed [fish|milk|tea|sausage|meat] | play | dance | sleep | wake | mood\n"
+                "                 - Look after Floppa (you can also click him to pet him)\n"
                 "  floppy / anime / girl - Legacy aliases for floppa\n"
                 "  salute | say <text> | setname <name>\n"
                 " OTHER\n"
@@ -382,7 +544,8 @@ class FakeOS:
                 "  horny [on|off]   - Розовый неон, Floppa смущается\n"
                 " ПИКСЕЛЬНЫЙ КОТ\n"
                 "  floppa [on|off|toggle] - Показать/скрыть пиксельного Floppa\n"
-                "  floppy / anime / girl - Старые псевдонимы команды floppa\n"
+                "  floppa pet | feed [fish|milk|tea|sausage|meat] | play | dance | sleep | wake | mood\n"
+                "                   - Забота о Floppa (можно и кликнуть по ней, чтобы погладить)\n"                "  floppy / anime / girl - Старые псевдонимы команды floppa\n"
                 "  salute | say <текст> | setname <имя>\n"
                 " РАЗНОЕ\n"
                 "  calc             - Открыть калькулятор в VIEWER\n"
@@ -536,6 +699,8 @@ class FakeOS:
                 "er_name": self.er_name
             }
         elif cmd in ("floppa", "floppy", "anime", "girl"):
+            if args and args[0].lower() in self.FLOPPA_ACTS:
+                return self._floppa_act(args[0].lower(), args[1:])
             if args and args[0].lower() in ("chat", "ai", "talk"):
                 return {"output": "[FLOPPA AI] Чат открыт. Напишите Floppa сообщение." , "action": "open_floppa_chat"}
             if args and args[0].lower() == "ask":
@@ -552,7 +717,7 @@ class FakeOS:
                 elif sub == "toggle":
                     self.girl_visible = not self.girl_visible
             
-            state_str = "ВИДИМА" if self.girl_visible else "СКРЫТА"
+            state_str = "ВИДИМ" if self.girl_visible else "СКРЫТ"
             return {
                 "output": f"[{self.er_name.upper()}] Пиксельный Floppa: {state_str}. (Использование: floppa on / floppa off / floppa toggle; floppy/anime/girl тоже работают)",
                 "action": "girl_visibility",

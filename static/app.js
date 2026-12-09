@@ -32,7 +32,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const body = document.getElementById("er-body");
     const speech = document.getElementById("er-speech");
     const fx = document.getElementById("er-fx");
-    const noop = { say() {}, salute() {}, setBlush() {}, setVisible() {} };
+    const noop = { say() {}, salute() {}, setBlush() {}, setVisible() {}, act() {}, setSleeping() {}, isSleeping: () => false };
     if (!dock || !body) return noop;
 
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,6 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
       "Всё работает! ♫", "Мяу~ (◕ω◕)", "Партия гордится тобой! ★", "Чай? Чай! ☕"
     ];
     let frame = 0, talking = false, speakTimer = null, talkTimer = null, hearts = null, perchIdx = 0;
+    let sleeping = false, zzzTimer = null, actTimer = null;
 
     const setFrame = (f) => { frame = f; body.dataset.frame = String(f); };
     const size = () => ({ w: dock.offsetWidth, h: dock.offsetHeight });
@@ -129,7 +130,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }, 2200 + Math.random() * 3200);
     })();
 
-    // ---- fade when the mouse is over her (she never blocks clicks anyway) ----
+    // ---- fade when the mouse is over him (he never blocks clicks anyway) ----
     window.addEventListener("mousemove", (e) => {
       const r = dock.getBoundingClientRect();
       const over = e.clientX > r.left - 10 && e.clientX < r.right + 10 && e.clientY > r.top - 10 && e.clientY < r.bottom + 10;
@@ -139,7 +140,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ---- idle: hop to another perch and chat ----
     setInterval(() => {
-      if (!dock.classList.contains("on") || document.hidden) return;
+      if (!dock.classList.contains("on") || document.hidden || sleeping || dock.classList.contains("playing")) return;
       if (Math.random() > 0.55) {
         goTo(perchIdx + 1 + Math.floor(Math.random() * 3));
         setTimeout(() => say(phrases[Math.floor(Math.random() * phrases.length)]), 1000);
@@ -148,12 +149,52 @@ document.addEventListener("DOMContentLoaded", () => {
 
     goTo(0, true);
 
+    // ---- interactions (floppa pet / feed / play / dance / sleep / wake / mood, or click him) ----
+    function playClass(cls, ms) {
+      clearTimeout(actTimer);
+      ["purring", "eating", "dancing", "playing"].forEach((c) => dock.classList.remove(c));
+      void dock.offsetWidth;
+      dock.classList.add(cls);
+      actTimer = setTimeout(() => dock.classList.remove(cls), ms);
+    }
+    function setSleeping(v) {
+      v = !!v;
+      if (v === sleeping) return;
+      sleeping = v;
+      dock.classList.toggle("sleeping", v);
+      clearInterval(zzzTimer);
+      if (v) { burst("z", "zzz", 1); zzzTimer = setInterval(() => burst("z", "zzz", 1), 1800); }
+    }
+    function act(name, d) {
+      if (!dock.classList.contains("on")) return;
+      d = d || {};
+      const line = d.say || "";
+      switch (name) {
+        case "pet":
+          playClass("purring", 2200); burst("♥", "", 4); say(line, 2400); break;
+        case "feed":
+          playClass("eating", 2200); burst(d.emoji || "🐟", "food", 3); say(line, 2600); break;
+        case "dance":
+          playClass("dancing", 2600); burst("♫", "", 4); burst("★", "star", 2); say(line, 2600); break;
+        case "play": {
+          playClass("playing", 4600); say(line, 2400);
+          const home = perchIdx;
+          [1, 2, 3].forEach((step, i) => setTimeout(() => { goTo(home + step); burst("🧶", "food", 1); }, 700 + i * 1000));
+          setTimeout(() => { goTo(home); burst("♥", "", 2); }, 4000);
+          break;
+        }
+        case "sleep": setSleeping(true); say(line, 2200); break;
+        case "wake": setSleeping(false); burst("★", "star", 2); say(line, 2600); break;
+        default: say(line, 2600);
+      }
+    }
+
     function setLanguage(lang) {
       phrases = lang === "eng"
         ? ["Looking over here! (^◡^)", "Nice code! ☆", "Hooray, comrade! ♡", "Everything works! ♫", "Meow~ (◕ω◕)", "The party is proud of you! ★", "Tea? Tea! ☕"]
         : ["Смотрю сюда! (^◡^)", "Классный код! ☆", "Ура, товарищ! ♡", "Всё работает! ♫", "Мяу~ (◕ω◕)", "Партия гордится тобой! ★", "Чай? Чай! ☕"];
     }
-    return { say, salute, setBlush, setVisible, setLanguage, isOn: () => dock.classList.contains("on") };
+    return { say, salute, setBlush, setVisible, setLanguage, act, setSleeping, isSleeping: () => sleeping, isOn: () => dock.classList.contains("on"), rect: () => dock.getBoundingClientRect() };
   })();
 
   const lockScreen = document.getElementById("lock-screen");
@@ -425,6 +466,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (typeof data.girl_visible === "boolean") {
       er.setVisible(data.girl_visible);
     }
+    if (typeof data.pet_sleeping === "boolean") er.setSleeping(data.pet_sleeping);
     if (typeof data.crt === "boolean") document.body.classList.toggle("no-crt", !data.crt);
     if (typeof data.viewer_fx === "boolean") {
       document.body.classList.toggle("viewer-clean", !data.viewer_fx);
@@ -749,9 +791,15 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     messengerLog.scrollTop = messengerLog.scrollHeight;
   }
+  // While a chat window is open, drop the Floppa mascot beneath it (it used to be drawn over the SEND button).
+  function syncChatOpenClass() {
+    const open = [messengerWindow, document.getElementById("floppa-chat-window")].some((w) => w && !w.classList.contains("hidden"));
+    document.body.classList.toggle("chat-open", open);
+  }
   function showMessenger(show) {
     if (!messengerWindow) return;
     messengerWindow.classList.toggle("hidden", !show);
+    syncChatOpenClass();
     if (show) { refreshMessengerIdentity(); if (messengerInput) messengerInput.focus(); }
   }
   function addMessengerMessage(text) {
@@ -803,6 +851,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function showFloppaChat(show) {
     if (!floppaChatWindow) return;
     floppaChatWindow.classList.toggle("hidden", !show);
+    if (typeof syncChatOpenClass === "function") syncChatOpenClass();
     if (show) {
       renderFloppaChat();
       if (floppaChatInput) floppaChatInput.focus();
@@ -951,6 +1000,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // ---- Floppa reacts to commands and to being clicked ----
+  function handleFloppaAct(data) {
+    if (typeof data.pet_sleeping === "boolean") { if (data.act === "sleep" || data.act === "wake") { /* act() flips it */ } else er.setSleeping(data.pet_sleeping); }
+    er.act(data.act, data);
+  }
+  let petClickBusy = false;
+  document.addEventListener("click", (event) => {
+    if (petClickBusy || !er.isOn()) return;
+    const lock = document.getElementById("lock-screen");
+    if (lock && !lock.classList.contains("hidden")) return;
+    if (event.target.closest && event.target.closest("button,a,input,select,textarea,label,summary,[contenteditable],.messenger-window,.floppa-chat-window,.lock-overlay,iframe")) return;
+    const r = er.rect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) return;
+    petClickBusy = true; setTimeout(() => { petClickBusy = false; }, 700);
+    api("/__sos/api/cmd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: "floppa pet" }) })
+      .then((res) => res.json())
+      .then((data) => { if (data && data.telemetry) updateTelemetry(data.telemetry); if (data && data.action === "floppa_act") handleFloppaAct(data); })
+      .catch(() => {});
+  });
+
   async function sendCommand(cmd) {
     const trimmed = cmd.trim();
     if (!trimmed) return;
@@ -989,6 +1058,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (data.action === "open_floppa_chat") showFloppaChat(true);
       if (data.action === "floppa_ask") askFloppa(data.prompt || "");
       if (data.action === "er_salute") er.salute();
+      if (data.action === "floppa_act") handleFloppaAct(data);
       if (data.action === "er_say" && data.text) er.say(data.text, 3500);
       if (data.action === "open_external" && data.url) {
         const w = window.open(data.url, "_blank", "noopener");

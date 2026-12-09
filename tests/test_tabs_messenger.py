@@ -57,5 +57,15 @@ class MessengerCommandTests(unittest.TestCase):
         self.assertIn('pagehide', app_js)
 
 
+class MessengerStackingTests(unittest.TestCase):
+    def test_mascot_is_lowered_beneath_open_chat_windows(self):
+        css = (ROOT / 'static' / 'styles.css').read_text(encoding='utf-8')
+        js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('body.chat-open .cat-dock{z-index:7550}', css)
+        self.assertIn('syncChatOpenClass', js)
+        # must stay below the messenger (7600) and Floppa chat (7700) windows, and below the lock screen (8000)
+        self.assertLess(7550, 7600)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

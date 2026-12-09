@@ -78,6 +78,8 @@ password only keeps other people on the same browser from loading your settings 
 
 ## Floppa AI (optional Gemini API)
 
+**Looking after Floppa** (a he: Gosha the caracal, better known as Big Floppa / Большой Шлёпа): `floppa pet` (he purrs; five quick pets make him dance), `floppa feed [fish|milk|tea|sausage|meat]`, `floppa play` (he chases yarn around the screen), `floppa dance`, `floppa sleep` / `floppa wake` and `floppa mood` (fullness, happiness and energy bars that change with time: he gets hungry after a few minutes). Russian aliases work too (`floppa погладить`, `покормить`, ...). You can also click Floppa to pet him anywhere that is not a button, a link or a loaded page (a loaded page in VIEWER keeps its clicks, so use `floppa pet` there). While he sleeps he only purrs when petted; feeding and playing wait until `floppa wake`.
+
 Use `floppa chat` to open the chat window or `floppa ask <question>` from the terminal. The integration uses Google's Gemini Interactions REST API from the Python server; the API key is never sent to the browser. The default model is `gemini-3.8-flash`.
 
 To enable it on Render, open your service → **Environment** and add:
